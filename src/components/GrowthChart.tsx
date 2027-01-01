@@ -1,5 +1,6 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { KeyboardEvent, PointerEvent } from 'react';
+import { createPortal } from 'react-dom';
 import {
   METRIC_META,
   SEX_NOUN,
@@ -33,6 +34,13 @@ const VB_W = 360;
 const COMPACT_QUERY = '(max-width: 520px)';
 const CHART_ROOMY = { h: 276, m: { top: 18, right: 32, bottom: 30, left: 38 } };
 const CHART_COMPACT = { h: 220, m: { top: 12, right: 32, bottom: 22, left: 38 } };
+/** Fullscreen chart: the viewBox is fitted to the canvas, keeping type and strokes readable. */
+const CHART_FULL_MARGIN = { top: 14, right: 32, bottom: 24, left: 38 };
+const FULL_SCALE_MIN = 1;
+const FULL_SCALE_MAX = 1.8;
+/** Two taps / clicks inside this window and radius toggle fullscreen. */
+const DOUBLE_TAP_MS = 340;
+const DOUBLE_TAP_DIST_PX = 28;
 
 function useCompactChart(): boolean {
   const [compact, setCompact] = useState(() => typeof window !== 'undefined' && window.matchMedia(COMPACT_QUERY).matches);
@@ -107,10 +115,35 @@ function tickText(v: number): string {
  */
 export function GrowthChart({ metric, baby, records }: Props) {
   const compact = useCompactChart();
-  const VB_H = compact ? CHART_COMPACT.h : CHART_ROOMY.h;
-  const M = compact ? CHART_COMPACT.m : CHART_ROOMY.m;
-  const PLOT_W = VB_W - M.left - M.right;
-  const PLOT_H = VB_H - M.top - M.bottom;
+  const [fullscreen, setFullscreen] = useState(false);
+  const [fullSize, setFullSize] = useState<{ w: number; h: number } | null>(null);
+  // Height kept in the page while the card is portalled, so the layout and
+  // scroll position behind the overlay never move.
+  const [ghostHeight, setGhostHeight] = useState<number | null>(null);
+  const cardRef = useRef<HTMLElement>(null);
+  const canvasRef = useRef<HTMLDivElement>(null);
+  const fsBtnRef = useRef<HTMLButtonElement>(null);
+  const wasFull = useRef(false);
+
+  // ViewBox in "chart units". Inline it is fixed (short on phones); fullscreen
+  // it is derived from the measured canvas so the drawing fills the screen
+  // exactly and 1 unit ≈ 1–1.8 CSS px.
+  let vbW = VB_W;
+  let vbH: number;
+  let M: { top: number; right: number; bottom: number; left: number };
+  if (fullscreen) {
+    const w = fullSize?.w ?? 340;
+    const h = fullSize?.h ?? 460;
+    const scale = Math.min(FULL_SCALE_MAX, Math.max(FULL_SCALE_MIN, w / VB_W));
+    vbW = w / scale;
+    vbH = vbW * (h / w);
+    M = CHART_FULL_MARGIN;
+  } else {
+    vbH = compact ? CHART_COMPACT.h : CHART_ROOMY.h;
+    M = compact ? CHART_COMPACT.m : CHART_ROOMY.m;
+  }
+  const PLOT_W = vbW - M.left - M.right;
+  const PLOT_H = vbH - M.top - M.bottom;
   const meta = METRIC_META[metric];
   const sex: Sex = baby.gender;
   const noun = SEX_NOUN[sex];
@@ -147,7 +180,11 @@ export function GrowthChart({ metric, baby, records }: Props) {
   const values: number[] = [];
   for (const a of visibleAnchors) values.push(a.p3, a.p97);
   for (const p of rawPoints) values.push(p.value);
-  const yScale = buildTicks(Math.min(...values), Math.max(...values));
+  const yScale = buildTicks(
+    Math.min(...values),
+    Math.max(...values),
+    fullscreen ? Math.max(3, Math.min(6, Math.floor(PLOT_H / 26) + 1)) : 6,
+  );
   const yOf = (v: number) => M.top + ((yScale.hi - v) / (yScale.hi - yScale.lo)) * PLOT_H;
 
   const points: PlotPoint[] = rawPoints.map((p) => ({
@@ -206,12 +243,16 @@ export function GrowthChart({ metric, baby, records }: Props) {
     moved: boolean;
     ignored: boolean;
   } | null>(null);
+  // Last tap / click on the plot, for the double-tap fullscreen shortcut.
+  const lastTap = useRef<{ t: number; x: number; y: number } | null>(null);
+  // Blur caused by moving focus between inline and fullscreen keeps the selection.
+  const toggledAt = useRef(0);
 
   function nearest(clientX: number, clientY: number, el: SVGSVGElement): { point: PlotPoint | null; dist: number } {
     const rect = el.getBoundingClientRect();
     if (!rect.width || !rect.height) return { point: null, dist: Infinity };
-    const vx = ((clientX - rect.left) / rect.width) * VB_W;
-    const vy = ((clientY - rect.top) / rect.height) * VB_H;
+    const vx = ((clientX - rect.left) / rect.width) * vbW;
+    const vy = ((clientY - rect.top) / rect.height) * vbH;
     let best: PlotPoint | null = null;
     let bestDist = Infinity;
     for (const p of points) {
@@ -230,7 +271,7 @@ export function GrowthChart({ metric, baby, records }: Props) {
     if (!points.length) return null;
     const rect = el.getBoundingClientRect();
     if (!rect.width) return null;
-    const vx = ((clientX - rect.left) / rect.width) * VB_W;
+    const vx = ((clientX - rect.left) / rect.width) * vbW;
     let best = points[0];
     let bestDx = Math.abs(best.x - vx);
     for (let i = 1; i < points.length; i++) {
@@ -243,19 +284,47 @@ export function GrowthChart({ metric, baby, records }: Props) {
     return best;
   }
 
+  function enterOrExitFullscreen() {
+    toggledAt.current = performance.now();
+    lastTap.current = null;
+    keyFocus.current = false;
+    setKeyRing(false);
+    scrub.current = null;
+    if (!fullscreen) {
+      const el = cardRef.current;
+      if (el) {
+        const cs = getComputedStyle(el);
+        const margin = (parseFloat(cs.marginTop) || 0) + (parseFloat(cs.marginBottom) || 0);
+        setGhostHeight(el.getBoundingClientRect().height + margin);
+      }
+    }
+    setFullscreen((v) => !v);
+  }
+
+  function registerTap(x: number, y: number) {
+    const now = performance.now();
+    const prev = lastTap.current;
+    if (prev && now - prev.t <= DOUBLE_TAP_MS && Math.hypot(x - prev.x, y - prev.y) <= DOUBLE_TAP_DIST_PX) {
+      enterOrExitFullscreen();
+    } else {
+      lastTap.current = { t: now, x, y };
+    }
+  }
+
   function onPointerDown(e: PointerEvent<SVGSVGElement>) {
     // The chart owns gestures that start on it: no metric swipe, no focus ring.
     e.stopPropagation();
     lastPointerAt.current = performance.now();
     keyFocus.current = false;
     setKeyRing(false);
-    if (!points.length) return;
     const el = e.currentTarget;
     if (e.pointerType === 'mouse') {
       if (e.button !== 0) return;
-      const { point, dist } = nearest(e.clientX, e.clientY, el);
-      if (point && dist <= 24) setActiveId(point.record.id);
-      else setActiveId(null);
+      if (points.length) {
+        const { point, dist } = nearest(e.clientX, e.clientY, el);
+        if (point && dist <= 24) setActiveId(point.record.id);
+        else setActiveId(null);
+      }
     }
     scrub.current = {
       pointerId: e.pointerId,
@@ -309,16 +378,27 @@ export function GrowthChart({ metric, baby, records }: Props) {
     const s = scrub.current;
     if (!s || s.pointerId !== e.pointerId) return;
     scrub.current = null;
-    if (e.pointerType === 'mouse') return;
-    if (s.moved || s.ignored) return;
-    const { point, dist } = nearest(s.lastX, s.lastY, e.currentTarget);
-    if (point && dist <= 24) setActiveId(point.record.id);
-    else setActiveId(null);
+    if (e.pointerType === 'mouse') {
+      if (e.button === 0 && !s.moved) registerTap(s.lastX, s.lastY);
+      else lastTap.current = null;
+      return;
+    }
+    if (s.moved || s.ignored) {
+      lastTap.current = null;
+      return;
+    }
+    if (points.length) {
+      const { point, dist } = nearest(s.lastX, s.lastY, e.currentTarget);
+      if (point && dist <= 24) setActiveId(point.record.id);
+      else setActiveId(null);
+    }
+    registerTap(s.lastX, s.lastY);
   }
 
   function onPointerCancel(e: PointerEvent<SVGSVGElement>) {
     const s = scrub.current;
     if (s && s.pointerId === e.pointerId) scrub.current = null;
+    lastTap.current = null;
   }
 
   function onPointerLeave(e: PointerEvent<SVGSVGElement>) {
@@ -336,6 +416,10 @@ export function GrowthChart({ metric, baby, records }: Props) {
     else if (e.key === 'Home') next = 0;
     else if (e.key === 'End') next = points.length - 1;
     else if (e.key === 'Escape') {
+      if (fullscreen) {
+        setFullscreen(false);
+        return;
+      }
       setActiveId(null);
       return;
     } else return;
@@ -358,13 +442,97 @@ export function GrowthChart({ metric, baby, records }: Props) {
 
   let tipTransform = 'translate(-50%, calc(-100% - 14px))';
   if (active) {
-    const tx = active.x > VB_W * 0.62 ? '-88%' : active.x < VB_W * 0.3 ? '-12%' : '-50%';
-    const ty = active.y < VB_H * 0.32 ? '16px' : 'calc(-100% - 14px)';
+    const tx = active.x > vbW * 0.62 ? '-88%' : active.x < vbW * 0.3 ? '-12%' : '-50%';
+    const ty = active.y < vbH * 0.32 ? '16px' : 'calc(-100% - 14px)';
     tipTransform = `translate(${tx}, ${ty})`;
   }
 
-  return (
-    <section className="chart-card" aria-labelledby="chart-title">
+  // Measure the fullscreen canvas so its viewBox matches the box exactly.
+  useLayoutEffect(() => {
+    if (!fullscreen) return;
+    const el = canvasRef.current;
+    if (!el) return;
+    const measure = () => {
+      const r = el.getBoundingClientRect();
+      if (r.width < 1 || r.height < 1) return;
+      setFullSize((prev) =>
+        prev && Math.abs(prev.w - r.width) < 0.5 && Math.abs(prev.h - r.height) < 0.5 ? prev : { w: r.width, h: r.height },
+      );
+    };
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    window.addEventListener('orientationchange', measure);
+    return () => {
+      ro.disconnect();
+      window.removeEventListener('orientationchange', measure);
+    };
+  }, [fullscreen]);
+
+  // Fullscreen overlay: lock the page behind it, move focus into the overlay,
+  // and hand focus back to the toggle button on the way out. Focus is set a
+  // beat later so a touch's compatibility mouse events cannot pull it back out.
+  useEffect(() => {
+    if (!fullscreen) {
+      if (!wasFull.current) return;
+      wasFull.current = false;
+      const timer = window.setTimeout(() => fsBtnRef.current?.focus({ preventScroll: true }), 60);
+      return () => window.clearTimeout(timer);
+    }
+    wasFull.current = true;
+    const bodyOverflow = document.body.style.overflow;
+    const htmlOverflow = document.documentElement.style.overflow;
+    document.body.style.overflow = 'hidden';
+    document.documentElement.style.overflow = 'hidden';
+    const timer = window.setTimeout(() => fsBtnRef.current?.focus({ preventScroll: true }), 60);
+    return () => {
+      window.clearTimeout(timer);
+      document.body.style.overflow = bodyOverflow;
+      document.documentElement.style.overflow = htmlOverflow;
+    };
+  }, [fullscreen]);
+
+  // Esc leaves fullscreen; Tab stays inside the overlay while it is open.
+  useEffect(() => {
+    if (!fullscreen) return;
+    const onKey = (e: globalThis.KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        setFullscreen(false);
+        return;
+      }
+      if (e.key !== 'Tab') return;
+      const root = cardRef.current;
+      if (!root) return;
+      const items = Array.from(
+        root.querySelectorAll<HTMLElement>('button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])'),
+      ).filter((el) => !el.hasAttribute('disabled') && el.getClientRects().length > 0);
+      if (!items.length) return;
+      const first = items[0];
+      const last = items[items.length - 1];
+      const current = document.activeElement as HTMLElement | null;
+      if (e.shiftKey) {
+        if (current === first || !root.contains(current)) {
+          e.preventDefault();
+          last.focus();
+        }
+      } else if (current === last || !root.contains(current)) {
+        e.preventDefault();
+        first.focus();
+      }
+    };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, [fullscreen]);
+
+  const card = (
+    <section
+      ref={cardRef}
+      className={`chart-card${fullscreen ? ' chart-card--full' : ''}`}
+      aria-labelledby="chart-title"
+      role={fullscreen ? 'dialog' : undefined}
+      aria-modal={fullscreen ? true : undefined}
+    >
       <header className="chart-card__head">
         <div>
           <h2 className="chart-title" id="chart-title">
@@ -374,18 +542,48 @@ export function GrowthChart({ metric, baby, records }: Props) {
             {noun} · {rangeLabel}
           </p>
         </div>
-        <span className="chart-unit" aria-hidden="true">
-          {meta.unit}
-        </span>
+        <div className="chart-card__tools">
+          <span className="chart-unit" aria-hidden="true">
+            {meta.unit}
+          </span>
+          <button
+            type="button"
+            ref={fsBtnRef}
+            className="chart-fs-btn"
+            aria-label={fullscreen ? '退出全屏' : '全屏查看图表（也可以双击图表）'}
+            title={fullscreen ? '退出全屏（Esc）' : '全屏（也可以双击图表）'}
+            onClick={enterOrExitFullscreen}
+          >
+            <svg
+              viewBox="0 0 24 24"
+              width="17"
+              height="17"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.8"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              aria-hidden="true"
+            >
+              {fullscreen ? (
+                <path d="M4 14h6v6M20 10h-6V4M14 10l7-7M3 21l7-7" />
+              ) : (
+                <path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7" />
+              )}
+            </svg>
+            {fullscreen && <span className="chart-fs-btn__label">退出全屏</span>}
+          </button>
+        </div>
       </header>
 
       <div className="chart-wrap">
+        <div className="chart-canvas" ref={canvasRef}>
         <svg
           className={`chart-svg${keyRing ? ' is-kbd-focus' : ''}`}
-          viewBox={`0 0 ${VB_W} ${VB_H}`}
+          viewBox={`0 0 ${vbW} ${vbH}`}
           role="img"
           aria-roledescription="可交互折线图"
-          aria-label={`${baby.name}的${meta.label}生长曲线，横轴从出生到 ${endYears} 岁，背景色带和七条线是官方百分位 P3 到 P97 的参考范围。${points.length ? '在图上左右滑动可以逐条查看测量点；聚焦后也可用左右方向键逐个查看，或者展开下方的数据表。' : '还没有测量点。'}`}
+          aria-label={`${baby.name}的${meta.label}生长曲线，横轴从出生到 ${endYears} 岁，背景色带和七条线是官方百分位 P3 到 P97 的参考范围。${points.length ? '在图上左右滑动可以逐条查看测量点；双击图表可以全屏；聚焦后也可用左右方向键逐个查看，或者展开下方的数据表。' : '还没有测量点。双击图表可以全屏。'}`}
           tabIndex={points.length ? 0 : -1}
           onPointerDown={onPointerDown}
           onPointerMove={onPointerMove}
@@ -398,11 +596,15 @@ export function GrowthChart({ metric, baby, records }: Props) {
             setKeyRing(true);
             if (!activeId && points.length) setActiveId(points[points.length - 1].record.id);
           }}
-          onBlur={() => {
+          onBlur={(e) => {
             keyFocus.current = false;
             setKeyRing(false);
             scrub.current = null;
-            setActiveId(null);
+            // Moving focus to the fullscreen button keeps the selected point;
+            // leaving the card (or toggling between inline and fullscreen) clears it.
+            const next = e.relatedTarget as Node | null;
+            if (next && cardRef.current?.contains(next)) return;
+            if (performance.now() - toggledAt.current > 400) setActiveId(null);
           }}
           onKeyDown={onKeyDown}
         >
@@ -423,7 +625,7 @@ export function GrowthChart({ metric, baby, records }: Props) {
           ))}
 
           {xTicks.map((m) => (
-            <text key={`x-${m}`} x={xOf(m)} y={VB_H - 8} textAnchor="middle" className="chart-axis-label">
+            <text key={`x-${m}`} x={xOf(m)} y={vbH - 8} textAnchor="middle" className="chart-axis-label">
               {m === 0 ? '出生' : `${m / 12}岁`}
             </text>
           ))}
@@ -503,7 +705,7 @@ export function GrowthChart({ metric, baby, records }: Props) {
             className="chart-tip"
             role="status"
             aria-live="polite"
-            style={{ left: `${(active.x / VB_W) * 100}%`, top: `${(active.y / VB_H) * 100}%`, transform: tipTransform }}
+            style={{ left: `${(active.x / vbW) * 100}%`, top: `${(active.y / vbH) * 100}%`, transform: tipTransform }}
           >
             <p className="chart-tip__date">
               {formatDateCN(active.record.date)}
@@ -522,6 +724,7 @@ export function GrowthChart({ metric, baby, records }: Props) {
             </p>
           </div>
         )}
+        </div>
       </div>
 
       <div className="chart-legend" aria-hidden="true">
@@ -576,4 +779,17 @@ export function GrowthChart({ metric, baby, records }: Props) {
       )}
     </section>
   );
+
+  // Fullscreen mounts the card at the end of <body> so position:fixed is
+  // measured against the viewport even while the home pane is transformed.
+  // A ghost of the same height stays in the page to hold the layout in place.
+  if (fullscreen) {
+    return (
+      <>
+        <div className="chart-card-ghost" aria-hidden="true" style={ghostHeight === null ? undefined : { height: ghostHeight }} />
+        {createPortal(card, document.body)}
+      </>
+    );
+  }
+  return card;
 }

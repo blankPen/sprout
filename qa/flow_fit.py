@@ -13,13 +13,16 @@ def metrics(pg):
     return pg.evaluate("""(() => {
         const de = document.documentElement;
         const dock = document.querySelector('.dock').getBoundingClientRect();
-        const disc = document.querySelector('.home-disclaimer').getBoundingClientRect();
+        const disc = document.querySelector('.home-source').getBoundingClientRect();
+        const discEl = document.querySelector('.home-source');
         const card = document.querySelector('.chart-card').getBoundingClientRect();
         const svg = document.querySelector('.chart-svg').getBoundingClientRect();
         const summary = document.querySelector('.chart-data summary').getBoundingClientRect();
+        const lh = parseFloat(getComputedStyle(discEl).lineHeight);
         return {
             sh: de.scrollHeight, ih: innerHeight, sw: de.scrollWidth, iw: innerWidth,
             dockTop: dock.top, discBottom: disc.bottom, cardBottom: card.bottom,
+            discLines: Math.round(disc.height / lh), discText: discEl.innerText,
             svgW: svg.width, svgH: svg.height, summaryTop: summary.top, summaryBottom: summary.bottom,
         };
     })()""")
@@ -37,6 +40,10 @@ with sync_playwright() as p:
         check(f'{tag}: disclaimer clears the dock', m['discBottom'] <= m['dockTop'] - 2, (round(m['discBottom'], 1), round(m['dockTop'], 1)))
         check(f'{tag}: chart and table toggle sit above the dock', m['cardBottom'] <= m['dockTop'] and m['summaryBottom'] <= m['dockTop'], (round(m['cardBottom'], 1), round(m['summaryBottom'], 1), round(m['dockTop'], 1)))
         check(f'{tag}: chart keeps a readable height', m['svgH'] >= 150, round(m['svgH'], 1))
+        if (w, h) == (390, 844):
+            check('home source names the official standard', 'WS/T 423—2022' in m['discText'] and '7 岁以下儿童生长标准' in m['discText'] and '国家卫生健康委员会' in m['discText'], m['discText'])
+            check('home source replaces the old diagnostic disclaimer', '不是健康或发育诊断' not in m['discText'] and '咨询儿保医生' not in m['discText'], m['discText'])
+        check(f'{tag}: source note stays within two lines', m['discLines'] <= 2, m['discLines'])
         check(f'{tag}: no horizontal overflow', m['sw'] <= m['iw'] + 1, (m['sw'], m['iw']))
         # every metric tab uses the same compact layout
         for tab in ('weight', 'head'):

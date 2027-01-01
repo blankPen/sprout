@@ -247,7 +247,10 @@ with sync_playwright() as p:
 
     # keyboard focus still shows a ring + last point, arrows move selection and guide
     pg.wait_for_timeout(560)
-    pg.focus('#tab-height'); pg.keyboard.press('Tab'); pg.wait_for_timeout(160)
+    pg.focus('#tab-height'); pg.keyboard.press('Tab'); pg.wait_for_timeout(120)
+    check('Tab reaches the chart fullscreen button first', pg.evaluate("document.activeElement?.classList.contains('chart-fs-btn')"), pg.evaluate("document.activeElement?.className"))
+    check('fullscreen button has an accessible name', pg.locator('.chart-card .chart-fs-btn').get_attribute('aria-label') == '全屏查看图表（也可以双击图表）', pg.locator('.chart-card .chart-fs-btn').get_attribute('aria-label'))
+    pg.keyboard.press('Tab'); pg.wait_for_timeout(160)
     check('Tab reaches the chart', pg.evaluate("document.activeElement?.classList.contains('chart-svg')"), pg.evaluate("document.activeElement?.className"))
     k0 = chart_state(pg)
     check('keyboard focus shows focus ring', k0['ringCls'] and k0['outlineStyle'] == 'solid' and k0['outlineWidth'] == '2px', (k0['ringCls'], k0['outlineStyle'], k0['outlineWidth']))

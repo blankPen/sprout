@@ -277,8 +277,8 @@ export function HomeView({ state, metric, onMetricChange, freshKey }: Props) {
 
         <GrowthChart key={`${metric}-${baby.gender}-${freshKey}`} metric={metric} baby={baby} records={records} />
 
-        <p className="home-disclaimer">
-          这里的百分位只描述测量值在同龄{noun}中的相对位置，不是健康或发育诊断。如有担心，请携生长曲线咨询儿保医生。
+        <p className="home-source">
+          数据来源：中华人民共和国卫生行业标准 WS/T 423—2022《7 岁以下儿童生长标准》（国家卫生健康委员会发布）。
         </p>
       </div>
     </div>
