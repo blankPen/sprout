@@ -832,9 +832,17 @@ button:disabled {
   height: auto;
   touch-action: pan-y;
   cursor: crosshair;
+  -webkit-tap-highlight-color: transparent;
+  user-select: none;
+  -webkit-user-select: none;
 }
 
-.chart-svg:focus-visible {
+/* Taps and clicks never draw a frame around the chart; only keyboard focus does. */
+.chart-svg:focus {
+  outline: none;
+}
+
+.chart-svg.is-kbd-focus:focus-visible {
   outline: 2px solid var(--pine);
   outline-offset: 3px;
   border-radius: 12px;
@@ -964,11 +972,23 @@ button:disabled {
   stroke-width: 2.1;
 }
 
-.chart-point__halo {
-  fill: none;
-  stroke: var(--coral);
-  stroke-width: 1.3;
-  opacity: 0.5;
+.chart-guide {
+  stroke: var(--ink);
+  stroke-opacity: 0.34;
+  stroke-width: 1;
+  stroke-dasharray: 2.2 3.4;
+  stroke-linecap: round;
+  pointer-events: none;
+  animation: guideIn 0.16s ease both;
+}
+
+@keyframes guideIn {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
 }
 
 .chart-tip {

@@ -56,6 +56,8 @@ const REFERENCE_LINES: RefLine[] = [
   { key: 'p3', label: 'P3', className: 'chart-edge' },
 ];
 const END_LABEL_GAP = 11.6;
+/** Horizontal travel (CSS px) before a touch turns into a scrub along the plot. */
+const SCRUB_START_PX = 6;
 
 function niceStep(raw: number): number {
   const exp = Math.floor(Math.log10(raw));
@@ -170,9 +172,23 @@ export function GrowthChart({ metric, baby, records }: Props) {
 
   const [activeId, setActiveId] = useState<string | null>(null);
   const active = points.find((p) => p.record.id === activeId) ?? null;
-  // Pending touch / pen press: resolved on release so a swipe across the chart
-  // can switch metrics without briefly flashing a tooltip.
-  const touchDown = useRef<{ id: number; x: number; y: number } | null>(null);
+  // Keyboard focus ring only: pointer / touch presses never draw an outline.
+  const [keyRing, setKeyRing] = useState(false);
+  const lastPointerAt = useRef(0);
+  const keyFocus = useRef(false);
+  // A finger or mouse press on the plot. Touch / pen stays pending until the
+  // gesture proves horizontal (scrub) or ends as a tap, so a vertical drag
+  // still scrolls the page without flashing a tooltip.
+  const scrub = useRef<{
+    pointerId: number;
+    pointerType: string;
+    startX: number;
+    startY: number;
+    lastX: number;
+    lastY: number;
+    moved: boolean;
+    ignored: boolean;
+  } | null>(null);
 
   function nearest(clientX: number, clientY: number, el: SVGSVGElement): { point: PlotPoint | null; dist: number } {
     const rect = el.getBoundingClientRect();
@@ -191,40 +207,107 @@ export function GrowthChart({ metric, baby, records }: Props) {
     return { point: best, dist: bestDist };
   }
 
+  // Nearest measurement by horizontal position alone: while sliding a finger
+  // across the plot the selection follows the time axis, wherever the line sits.
+  function nearestByX(clientX: number, el: SVGSVGElement): PlotPoint | null {
+    if (!points.length) return null;
+    const rect = el.getBoundingClientRect();
+    if (!rect.width) return null;
+    const vx = ((clientX - rect.left) / rect.width) * VB_W;
+    let best = points[0];
+    let bestDx = Math.abs(best.x - vx);
+    for (let i = 1; i < points.length; i++) {
+      const dx = Math.abs(points[i].x - vx);
+      if (dx < bestDx) {
+        best = points[i];
+        bestDx = dx;
+      }
+    }
+    return best;
+  }
+
   function onPointerDown(e: PointerEvent<SVGSVGElement>) {
+    // The chart owns gestures that start on it: no metric swipe, no focus ring.
+    e.stopPropagation();
+    lastPointerAt.current = performance.now();
+    keyFocus.current = false;
+    setKeyRing(false);
+    if (!points.length) return;
+    const el = e.currentTarget;
     if (e.pointerType === 'mouse') {
-      const { point, dist } = nearest(e.clientX, e.clientY, e.currentTarget);
+      if (e.button !== 0) return;
+      const { point, dist } = nearest(e.clientX, e.clientY, el);
       if (point && dist <= 24) setActiveId(point.record.id);
       else setActiveId(null);
-      return;
     }
-    touchDown.current = { id: e.pointerId, x: e.clientX, y: e.clientY };
+    scrub.current = {
+      pointerId: e.pointerId,
+      pointerType: e.pointerType,
+      startX: e.clientX,
+      startY: e.clientY,
+      lastX: e.clientX,
+      lastY: e.clientY,
+      moved: false,
+      ignored: false,
+    };
+    try {
+      el.setPointerCapture(e.pointerId);
+    } catch {
+      /* capture is best-effort */
+    }
+  }
+
+  function onPointerMove(e: PointerEvent<SVGSVGElement>) {
+    const s = scrub.current;
+    if (s && s.pointerId === e.pointerId) {
+      if (s.pointerType === 'mouse' && (e.buttons & 1) === 0) {
+        scrub.current = null;
+      } else {
+        s.lastX = e.clientX;
+        s.lastY = e.clientY;
+        if (!s.moved) {
+          const dx = e.clientX - s.startX;
+          const dy = e.clientY - s.startY;
+          if (Math.hypot(dx, dy) < SCRUB_START_PX) return;
+          // A mostly-vertical drag belongs to the page scroll.
+          if (s.pointerType !== 'mouse' && Math.abs(dy) > Math.abs(dx) * 1.05) {
+            s.ignored = true;
+            return;
+          }
+          s.moved = true;
+        }
+        if (s.ignored) return;
+        const p = nearestByX(e.clientX, e.currentTarget);
+        if (p) setActiveId(p.record.id);
+        return;
+      }
+    }
+    if (e.pointerType !== 'mouse' && e.pointerType !== 'pen') return;
+    const { point, dist } = nearest(e.clientX, e.clientY, e.currentTarget);
+    if (point && dist <= 18) setActiveId(point.record.id);
+    else if (!keyFocus.current) setActiveId(null);
   }
 
   function onPointerUp(e: PointerEvent<SVGSVGElement>) {
+    const s = scrub.current;
+    if (!s || s.pointerId !== e.pointerId) return;
+    scrub.current = null;
     if (e.pointerType === 'mouse') return;
-    const down = touchDown.current;
-    touchDown.current = null;
-    if (!down || down.id !== e.pointerId) return;
-    if (Math.hypot(e.clientX - down.x, e.clientY - down.y) > 10) return;
-    const { point, dist } = nearest(e.clientX, e.clientY, e.currentTarget);
+    if (s.moved || s.ignored) return;
+    const { point, dist } = nearest(s.lastX, s.lastY, e.currentTarget);
     if (point && dist <= 24) setActiveId(point.record.id);
     else setActiveId(null);
   }
 
-  function onPointerCancel() {
-    touchDown.current = null;
-  }
-
-  function onPointerMove(e: PointerEvent<SVGSVGElement>) {
-    if (e.pointerType !== 'mouse' && e.pointerType !== 'pen') return;
-    const { point, dist } = nearest(e.clientX, e.clientY, e.currentTarget);
-    if (point && dist <= 18) setActiveId(point.record.id);
-    else if (!e.currentTarget.matches(':focus-visible')) setActiveId(null);
+  function onPointerCancel(e: PointerEvent<SVGSVGElement>) {
+    const s = scrub.current;
+    if (s && s.pointerId === e.pointerId) scrub.current = null;
   }
 
   function onPointerLeave(e: PointerEvent<SVGSVGElement>) {
-    if (e.pointerType === 'mouse' && !e.currentTarget.matches(':focus-visible')) setActiveId(null);
+    if (e.pointerType !== 'mouse') return;
+    if (scrub.current && scrub.current.pointerType === 'mouse') return;
+    if (!keyFocus.current) setActiveId(null);
   }
 
   function onKeyDown(e: KeyboardEvent<SVGSVGElement>) {
@@ -240,6 +323,8 @@ export function GrowthChart({ metric, baby, records }: Props) {
       return;
     } else return;
     e.preventDefault();
+    keyFocus.current = true;
+    setKeyRing(true);
     setActiveId(points[next].record.id);
   }
 
@@ -275,11 +360,11 @@ export function GrowthChart({ metric, baby, records }: Props) {
 
       <div className="chart-wrap">
         <svg
-          className="chart-svg"
+          className={`chart-svg${keyRing ? ' is-kbd-focus' : ''}`}
           viewBox={`0 0 ${VB_W} ${VB_H}`}
           role="img"
           aria-roledescription="可交互折线图"
-          aria-label={`${baby.name}的${meta.label}生长曲线，横轴从出生到 ${endYears} 岁，背景色带和七条线是官方百分位 P3 到 P97 的参考范围。${points.length ? '聚焦后可用左右方向键逐个查看测量点，或者展开下方的数据表。' : '还没有测量点。'}`}
+          aria-label={`${baby.name}的${meta.label}生长曲线，横轴从出生到 ${endYears} 岁，背景色带和七条线是官方百分位 P3 到 P97 的参考范围。${points.length ? '在图上左右滑动可以逐条查看测量点；聚焦后也可用左右方向键逐个查看，或者展开下方的数据表。' : '还没有测量点。'}`}
           tabIndex={points.length ? 0 : -1}
           onPointerDown={onPointerDown}
           onPointerMove={onPointerMove}
@@ -287,9 +372,17 @@ export function GrowthChart({ metric, baby, records }: Props) {
           onPointerCancel={onPointerCancel}
           onPointerLeave={onPointerLeave}
           onFocus={() => {
+            // Focus caused by a tap / click keeps whatever the press selected and shows no ring.
+            if (performance.now() - lastPointerAt.current < 500) return;
+            setKeyRing(true);
             if (!activeId && points.length) setActiveId(points[points.length - 1].record.id);
           }}
-          onBlur={() => setActiveId(null)}
+          onBlur={() => {
+            keyFocus.current = false;
+            setKeyRing(false);
+            scrub.current = null;
+            setActiveId(null);
+          }}
           onKeyDown={onKeyDown}
         >
           <defs>
@@ -326,6 +419,15 @@ export function GrowthChart({ metric, baby, records }: Props) {
             )}
             {points.length > 1 && (
               <path pathLength={1} d={measuredPath} className="chart-line chart-line--measured" />
+            )}
+            {active && (
+              <line
+                x1={active.x}
+                x2={active.x}
+                y1={M.top}
+                y2={M.top + PLOT_H}
+                className="chart-guide"
+              />
             )}
           </g>
 
@@ -364,8 +466,12 @@ export function GrowthChart({ metric, baby, records }: Props) {
             const isActive = p.record.id === activeId;
             return (
               <g key={p.record.id} className="chart-point">
-                {isActive && <circle cx={p.x} cy={p.y} r={10} className="chart-point__halo" />}
-                <circle cx={p.x} cy={p.y} r={isActive ? 5.3 : 4.2} className="chart-point__dot" />
+                <circle
+                  cx={p.x}
+                  cy={p.y}
+                  r={isActive ? 5.4 : 4.2}
+                  className={`chart-point__dot${isActive ? ' chart-point__dot--active' : ''}`}
+                />
               </g>
             );
           })}

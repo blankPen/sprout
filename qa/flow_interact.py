@@ -130,32 +130,119 @@ with sync_playwright() as p:
     check('vertical gesture scrolled the page', pg.evaluate("window.scrollY") > 20, pg.evaluate("window.scrollY"))
     pg.evaluate("window.scrollTo(0,0)"); pg.wait_for_timeout(150)
 
-    # swipe starting on the chart switches metric without flashing tooltip
+    # chart: tap or slide along the plot to pick a point; a vertical guide marks
+    # the selection, no border appears, and gestures on the chart stay on the chart
     pg.click('#tab-height'); pg.wait_for_timeout(550)
     cb = pg.evaluate("(()=>{const r=document.querySelector('.chart-svg').getBoundingClientRect();return {x:r.x,y:r.y,w:r.width,h:r.height}})()")
-    cy = cb['y'] + cb['h'] * 0.45
-    swipe(cdp, cb['x'] + cb['w'] * 0.78, cy, cb['x'] + cb['w'] * 0.2, cy + 3, steps=6, step_ms=14, hold=True)
-    pg.wait_for_timeout(60)
-    tip_mid = pg.evaluate("!!document.querySelector('.chart-tip')")
-    cdp.send('Input.dispatchTouchEvent', {'type': 'touchEnd', 'touchPoints': []})
-    pg.wait_for_timeout(480)
-    check('swipe on chart switches metric', active_metric(pg) == 'tab-weight', active_metric(pg))
-    check('no tooltip flashes during swipe on chart', not tip_mid)
+    pts = pg.evaluate("(()=>[...document.querySelectorAll('.chart-point__dot')].map(c=>{const r=c.getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2}}))()")
+    check('height chart shows all 8 points', len(pts) == 8, len(pts))
 
-    # tapping a measured point still opens its tooltip
-    pt = pg.evaluate("(()=>{const pts=[...document.querySelectorAll('.chart-point')];const r=pts[pts.length-1].getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2}})()")
-    cdp.send('Input.dispatchTouchEvent', {'type': 'touchStart', 'touchPoints': [{'x': pt['x'], 'y': pt['y'], 'id': 1}]}); time.sleep(0.05)
-    cdp.send('Input.dispatchTouchEvent', {'type': 'touchEnd', 'touchPoints': []})
-    pg.wait_for_timeout(150)
-    tip = pg.evaluate("document.querySelector('.chart-tip')?.innerText || ''")
-    check('tap on point opens tooltip', '17.6' in tip, tip.replace('\n', ' / '))
-    check('tap did not switch metric', active_metric(pg) == 'tab-weight')
+    def chart_state(pg):
+        return pg.evaluate("""(()=>{
+          const g = document.querySelector('.chart-guide');
+          const a = document.querySelector('.chart-point__dot--active');
+          const svg = document.querySelector('.chart-svg');
+          const cs = getComputedStyle(svg);
+          const dots = [...document.querySelectorAll('.chart-point__dot')];
+          const gr = g ? g.getBoundingClientRect() : null;
+          const ar = a ? a.getBoundingClientRect() : null;
+          return {
+            guide: !!g,
+            guideX: gr ? gr.left + gr.width / 2 : null,
+            halos: document.querySelectorAll('.chart-point__halo').length,
+            activeCount: dots.filter(d => d.classList.contains('chart-point__dot--active')).length,
+            activeIdx: a ? dots.indexOf(a) : -1,
+            dotX: ar ? ar.left + ar.width / 2 : null,
+            outlineStyle: cs.outlineStyle, outlineWidth: cs.outlineWidth,
+            ringCls: svg.classList.contains('is-kbd-focus'),
+            tip: document.querySelector('.chart-tip')?.innerText || '',
+          };
+        })()""")
+
+    def touch(kind, x=None, y=None):
+        tp = [] if kind == 'touchEnd' else [{'x': x, 'y': y, 'id': 1}]
+        cdp.send('Input.dispatchTouchEvent', {'type': kind, 'touchPoints': tp})
+
+    # slide a finger from the 2nd-last point towards older measurements without lifting
+    touch('touchStart', pts[-2]['x'], pts[-2]['y']); time.sleep(0.04)
+    s0 = chart_state(pg)
+    check('touch press alone does not flash a tooltip', not s0['tip'] and not s0['guide'], s0['tip'])
+    for i in range(1, 7):
+        t = i / 6
+        touch('touchMove', pts[-2]['x'] + (pts[-4]['x'] - pts[-2]['x']) * t, pts[-2]['y'] + 1 * t); time.sleep(0.016)
+    pg.wait_for_timeout(90)
+    s1 = chart_state(pg)
+    check('finger slide selects the point under the finger', s1['activeIdx'] == 4 and '100.4' in s1['tip'], (s1['activeIdx'], s1['tip'].replace('\n', ' / ')))
+    check('vertical guide marks the selected point', s1['guide'] and abs(s1['guideX'] - s1['dotX']) < 1.5, (s1['guideX'], s1['dotX']))
+    check('only one point is selected and it grows without a ring', s1['activeCount'] == 1 and s1['halos'] == 0, s1)
+    check('selected point shows no outline on touch', s1['outlineStyle'] == 'none' and not s1['ringCls'], (s1['outlineStyle'], s1['outlineWidth'], s1['ringCls']))
+    check('sliding on chart keeps the metric', active_metric(pg) == 'tab-height', active_metric(pg))
+    shot(pg, 'ix-chart-scrub-390.png')
+    # keep sliding to an earlier point: tooltip and guide follow live
+    for i in range(1, 7):
+        t = i / 6
+        touch('touchMove', pts[-4]['x'] + (pts[1]['x'] - pts[-4]['x']) * t, pts[-2]['y']); time.sleep(0.016)
+    pg.wait_for_timeout(90)
+    s2 = chart_state(pg)
+    check('tooltip follows the finger to another point', s2['activeIdx'] == 1 and '83' in s2['tip'], (s2['activeIdx'], s2['tip'].replace('\n', ' / ')))
+    check('guide moves with the new selection', s2['guide'] and abs(s2['guideX'] - s2['dotX']) < 1.5, (s2['guideX'], s2['dotX']))
+    touch('touchEnd'); pg.wait_for_timeout(160)
+    s3 = chart_state(pg)
+    check('selection stays after lifting the finger', s3['activeIdx'] == 1 and '83' in s3['tip'], s3['activeIdx'])
+
+    # sliding that starts on blank plot picks points too
+    blank_x, blank_y = cb['x'] + cb['w'] * 0.86, cb['y'] + 18
+    touch('touchStart', blank_x, blank_y); time.sleep(0.04)
+    for i in range(1, 6):
+        t = i / 5
+        touch('touchMove', blank_x + (pts[-2]['x'] - blank_x) * t, blank_y + (pts[-2]['y'] - blank_y) * t); time.sleep(0.016)
+    pg.wait_for_timeout(90)
+    s4 = chart_state(pg)
+    check('slide starting on blank plot selects nearest point by age', s4['activeIdx'] == 6 and '106.9' in s4['tip'], (s4['activeIdx'], s4['tip'].replace('\n', ' / ')))
+    touch('touchEnd'); pg.wait_for_timeout(120)
+
+    # tapping a measured point still opens its tooltip, without any border
+    touch('touchStart', pts[-1]['x'], pts[-1]['y']); time.sleep(0.05)
+    touch('touchEnd'); pg.wait_for_timeout(160)
+    s5 = chart_state(pg)
+    check('tap on point opens tooltip', '108.4' in s5['tip'], s5['tip'].replace('\n', ' / '))
+    check('tap on point puts guide on it', s5['activeIdx'] == 7 and s5['guide'] and abs(s5['guideX'] - s5['dotX']) < 1.5, (s5['activeIdx'], s5['guideX'], s5['dotX']))
+    check('tap on point draws no frame', s5['outlineStyle'] == 'none' and not s5['ringCls'] and s5['halos'] == 0, (s5['outlineStyle'], s5['ringCls']))
+    check('tap did not switch metric', active_metric(pg) == 'tab-height')
     shot(pg, 'ix-chart-tap-390.png')
     # tap empty area dismisses
-    cdp.send('Input.dispatchTouchEvent', {'type': 'touchStart', 'touchPoints': [{'x': cb['x'] + 20, 'y': cb['y'] + 30, 'id': 1}]}); time.sleep(0.04)
-    cdp.send('Input.dispatchTouchEvent', {'type': 'touchEnd', 'touchPoints': []})
-    pg.wait_for_timeout(150)
-    check('tap on blank clears tooltip', pg.evaluate("!document.querySelector('.chart-tip')"))
+    touch('touchStart', cb['x'] + 20, cb['y'] + 30); time.sleep(0.04)
+    touch('touchEnd'); pg.wait_for_timeout(160)
+    s6 = chart_state(pg)
+    check('tap on blank clears tooltip and guide', not s6['tip'] and not s6['guide'] and s6['activeIdx'] == -1, s6)
+
+    # vertical drag starting on a point scrolls the page and does not flash a tooltip
+    pg.evaluate("window.scrollTo(0,0)"); pg.wait_for_timeout(120)
+    touch('touchStart', pts[-1]['x'], pts[-1]['y']); time.sleep(0.04)
+    for i in range(1, 7):
+        touch('touchMove', pts[-1]['x'] + 1, pts[-1]['y'] - i * 16); time.sleep(0.016)
+    pg.wait_for_timeout(80)
+    mid_v = chart_state(pg)
+    touch('touchEnd'); pg.wait_for_timeout(260)
+    check('vertical drag on chart does not flash a tooltip', not mid_v['tip'] and mid_v['activeIdx'] == -1, (mid_v['tip'], mid_v['activeIdx']))
+    check('vertical drag on chart scrolls the page instead', pg.evaluate("window.scrollY") > 10, pg.evaluate("window.scrollY"))
+    check('vertical drag on chart keeps metric', active_metric(pg) == 'tab-height')
+    pg.evaluate("window.scrollTo(0,0)"); pg.wait_for_timeout(150)
+
+    # keyboard focus still shows a ring + last point, arrows move selection and guide
+    pg.wait_for_timeout(560)
+    pg.focus('#tab-height'); pg.keyboard.press('Tab'); pg.wait_for_timeout(160)
+    check('Tab reaches the chart', pg.evaluate("document.activeElement?.classList.contains('chart-svg')"), pg.evaluate("document.activeElement?.className"))
+    k0 = chart_state(pg)
+    check('keyboard focus shows focus ring', k0['ringCls'] and k0['outlineStyle'] == 'solid' and k0['outlineWidth'] == '2px', (k0['ringCls'], k0['outlineStyle'], k0['outlineWidth']))
+    check('keyboard focus selects the latest point', k0['activeIdx'] == 7 and '108.4' in k0['tip'], (k0['activeIdx'], k0['tip'].replace('\n', ' / ')))
+    pg.keyboard.press('ArrowLeft'); pg.wait_for_timeout(120)
+    k1 = chart_state(pg)
+    check('arrow key moves selection and guide', k1['activeIdx'] == 6 and k1['guide'] and abs(k1['guideX'] - k1['dotX']) < 1.5, (k1['activeIdx'], k1['guideX'], k1['dotX']))
+    pg.keyboard.press('Escape'); pg.wait_for_timeout(120)
+    k2 = chart_state(pg)
+    check('Esc clears keyboard selection', not k2['tip'] and not k2['guide'], k2['tip'])
+    pg.evaluate("document.querySelector('.chart-svg').blur()"); pg.wait_for_timeout(80)
 
     # keyboard tabs
     pg.focus('#tab-height'); pg.keyboard.press('ArrowRight'); pg.wait_for_timeout(450)
