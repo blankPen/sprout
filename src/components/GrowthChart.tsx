@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import type { KeyboardEvent, PointerEvent } from 'react';
 import {
   METRIC_META,
@@ -29,10 +29,22 @@ interface PlotPoint {
 }
 
 const VB_W = 360;
-const VB_H = 276;
-const M = { top: 18, right: 32, bottom: 30, left: 38 };
-const PLOT_W = VB_W - M.left - M.right;
-const PLOT_H = VB_H - M.top - M.bottom;
+/** Phones use a shorter viewBox so the whole home view can fit on one screen. */
+const COMPACT_QUERY = '(max-width: 520px)';
+const CHART_ROOMY = { h: 276, m: { top: 18, right: 32, bottom: 30, left: 38 } };
+const CHART_COMPACT = { h: 220, m: { top: 12, right: 32, bottom: 22, left: 38 } };
+
+function useCompactChart(): boolean {
+  const [compact, setCompact] = useState(() => typeof window !== 'undefined' && window.matchMedia(COMPACT_QUERY).matches);
+  useEffect(() => {
+    const mq = window.matchMedia(COMPACT_QUERY);
+    const sync = () => setCompact(mq.matches);
+    sync();
+    mq.addEventListener('change', sync);
+    return () => mq.removeEventListener('change', sync);
+  }, []);
+  return compact;
+}
 
 type RefKey = 'p3' | 'p10' | 'p25' | 'p50' | 'p75' | 'p90' | 'p97';
 interface RefLine {
@@ -94,6 +106,11 @@ function tickText(v: number): string {
  * measured points. A missing measurement is simply absent: it never becomes 0.
  */
 export function GrowthChart({ metric, baby, records }: Props) {
+  const compact = useCompactChart();
+  const VB_H = compact ? CHART_COMPACT.h : CHART_ROOMY.h;
+  const M = compact ? CHART_COMPACT.m : CHART_ROOMY.m;
+  const PLOT_W = VB_W - M.left - M.right;
+  const PLOT_H = VB_H - M.top - M.bottom;
   const meta = METRIC_META[metric];
   const sex: Sex = baby.gender;
   const noun = SEX_NOUN[sex];
@@ -334,6 +351,10 @@ export function GrowthChart({ metric, baby, records }: Props) {
     metric === 'head'
       ? `背景七条线是官方 P3、P10、P25、P50、P75、P90、P97；头围参考标准仅到 3 岁${hasPointsBeyondStandard ? '，3 岁之后的测量点只展示数值，不做百分位换算' : ''}。`
       : `背景七条线是官方 P3、P10、P25、P50、P75、P90、P97；色带覆盖约 94% 的同龄${noun}，内层是中间一半。`;
+  const shortFootNote =
+    metric === 'head'
+      ? `七条线为官方 P3–P97 百分位；头围标准仅到 3 岁${hasPointsBeyondStandard ? '，3 岁后只展示数值' : ''}。`
+      : `七条线为官方 P3–P97 百分位；色带约含 94% 同龄${noun}。`;
 
   let tipTransform = 'translate(-50%, calc(-100% - 14px))';
   if (active) {
@@ -514,7 +535,10 @@ export function GrowthChart({ metric, baby, records }: Props) {
         </span>
       </div>
 
-      <p className="chart-footnote">{footNote}</p>
+      <p className="chart-footnote">
+        <span className="chart-footnote__full">{footNote}</span>
+        <span className="chart-footnote__short">{shortFootNote}</span>
+      </p>
 
       {points.length > 0 && (
         <details className="chart-data">

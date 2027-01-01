@@ -48,6 +48,11 @@ def seed(pg, st=STATE):
 def active_metric(pg):
     return pg.evaluate("document.querySelector('.metric-tab.is-active')?.id")
 
+def standing_pt(pg, fx=0.5, fy=0.55):
+    """A point inside the standing hero, clear of the chart and the dock."""
+    box = pg.evaluate("(()=>{const r=document.querySelector('.standing').getBoundingClientRect();return {x:r.x,y:r.y,w:r.width,h:r.height}})()")
+    return box['x'] + box['w'] * fx, box['y'] + box['h'] * fy
+
 def swipe(cdp, x0, y0, x1, y1, steps=8, step_ms=16, hold=False):
     cdp.send('Input.dispatchTouchEvent', {'type': 'touchStart', 'touchPoints': [{'x': x0, 'y': y0, 'id': 1}]})
     for i in range(1, steps + 1):
@@ -93,7 +98,8 @@ with sync_playwright() as p:
     shot(pg, 'ix-weight-after-swipe-390.png')
 
     # right swipe returns to height
-    swipe(cdp, 90, 360, 290, 364, steps=7, step_ms=16)
+    rx, ry = standing_pt(pg, 0.3, 0.55)
+    swipe(cdp, rx, ry, rx + 190, ry + 3, steps=7, step_ms=16)
     pg.wait_for_timeout(120)
     anim_r = pg.evaluate("getComputedStyle(document.querySelector('.metric-pane')).animationName")
     check('right swipe returns to height', active_metric(pg) == 'tab-height', active_metric(pg))
@@ -101,12 +107,14 @@ with sync_playwright() as p:
     pg.wait_for_timeout(450)
 
     # quick short flick (distance < 44 but fast)
-    swipe(cdp, 264, 360, 224, 361, steps=4, step_ms=8)
+    qx, qy = standing_pt(pg, 0.62, 0.55)
+    swipe(cdp, qx, qy, qx - 40, qy + 1, steps=4, step_ms=8)
     pg.wait_for_timeout(500)
     check('quick flick switches metric', active_metric(pg) == 'tab-weight', active_metric(pg))
 
     # slow short drag springs back
-    swipe(cdp, 240, 360, 208, 360, steps=8, step_ms=45)
+    dx0, dy0 = standing_pt(pg, 0.58, 0.55)
+    swipe(cdp, dx0, dy0, dx0 - 32, dy0, steps=8, step_ms=45)
     pg.wait_for_timeout(500)
     check('short slow drag springs back', active_metric(pg) == 'tab-weight', active_metric(pg))
     rebound = pg.evaluate("(()=>{const p=document.querySelector('.metric-pane');return {tf:p.style.transform,cls:p.className}})()")
@@ -115,19 +123,24 @@ with sync_playwright() as p:
     # go to last (head) and keep swiping left -> damped, stays on head
     pg.click('#tab-head'); pg.wait_for_timeout(500)
     check('tab click selects head', active_metric(pg) == 'tab-head')
-    swipe(cdp, 300, 380, 120, 382, steps=5, hold=True)
+    ex0, ey0 = standing_pt(pg, 0.8, 0.55)
+    swipe(cdp, ex0, ey0, ex0 - 170, ey0 + 2, steps=5, hold=True)
     edge = pg.evaluate("document.querySelector('.metric-pane').style.transform")
     pg.wait_for_timeout(60)
     cdp.send('Input.dispatchTouchEvent', {'type': 'touchEnd', 'touchPoints': []})
     pg.wait_for_timeout(500)
     check('edge swipe is damped and does not wrap', active_metric(pg) == 'tab-head' and edge.startswith('translate3d(-') , edge)
 
-    # vertical scroll gesture does not switch metric
+    # vertical scroll gesture does not switch metric (open the data table so the
+    # one-screen home becomes scrollable for the length of this check)
+    pg.evaluate("document.querySelector('.chart-data').open = true"); pg.wait_for_timeout(120)
     pg.evaluate("window.scrollTo(0,0)"); pg.wait_for_timeout(100)
-    swipe(cdp, 200, 600, 214, 420, steps=6, step_ms=16)
+    vx, vy = standing_pt(pg, 0.5, 0.75)
+    swipe(cdp, vx, vy, vx + 12, vy - 150, steps=6, step_ms=16)
     pg.wait_for_timeout(450)
     check('vertical gesture keeps metric', active_metric(pg) == 'tab-head')
     check('vertical gesture scrolled the page', pg.evaluate("window.scrollY") > 20, pg.evaluate("window.scrollY"))
+    pg.evaluate("document.querySelector('.chart-data').open = false")
     pg.evaluate("window.scrollTo(0,0)"); pg.wait_for_timeout(150)
 
     # chart: tap or slide along the plot to pick a point; a vertical guide marks
@@ -217,6 +230,8 @@ with sync_playwright() as p:
     check('tap on blank clears tooltip and guide', not s6['tip'] and not s6['guide'] and s6['activeIdx'] == -1, s6)
 
     # vertical drag starting on a point scrolls the page and does not flash a tooltip
+    # (expand the table first so the home view has somewhere to scroll)
+    pg.evaluate("document.querySelector('.chart-data').open = true"); pg.wait_for_timeout(120)
     pg.evaluate("window.scrollTo(0,0)"); pg.wait_for_timeout(120)
     touch('touchStart', pts[-1]['x'], pts[-1]['y']); time.sleep(0.04)
     for i in range(1, 7):
@@ -227,6 +242,7 @@ with sync_playwright() as p:
     check('vertical drag on chart does not flash a tooltip', not mid_v['tip'] and mid_v['activeIdx'] == -1, (mid_v['tip'], mid_v['activeIdx']))
     check('vertical drag on chart scrolls the page instead', pg.evaluate("window.scrollY") > 10, pg.evaluate("window.scrollY"))
     check('vertical drag on chart keeps metric', active_metric(pg) == 'tab-height')
+    pg.evaluate("document.querySelector('.chart-data').open = false")
     pg.evaluate("window.scrollTo(0,0)"); pg.wait_for_timeout(150)
 
     # keyboard focus still shows a ring + last point, arrows move selection and guide

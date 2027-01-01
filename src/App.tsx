@@ -307,7 +307,7 @@ export default function App() {
           </button>
         </header>
 
-        <main id="main-content" className="main" tabIndex={-1}>
+        <main id="main-content" className={`main${tab === 'home' ? ' main--home' : ''}`} tabIndex={-1}>
           {tab === 'home' ? (
             <HomeView key={state.baby.id} state={state} metric={metric} onMetricChange={setMetric} freshKey={freshKey} />
           ) : (

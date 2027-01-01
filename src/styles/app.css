@@ -1106,6 +1106,10 @@ button:disabled {
   color: var(--muted);
 }
 
+.chart-footnote__short {
+  display: none;
+}
+
 .chart-data {
   margin: 6px 5px 0;
   padding-top: 1px;
@@ -3359,6 +3363,271 @@ button:disabled {
 
   .history-title {
     font-size: 32px;
+  }
+}
+
+/* ---------- compact phone home: one screen, no scrolling ---------- */
+
+@media (max-width: 520px) {
+  .topbar {
+    padding: calc(6px + env(safe-area-inset-top)) 18px 4px;
+  }
+
+  .brand {
+    gap: 9px;
+  }
+
+  .brand-mark {
+    width: 38px;
+    height: 38px;
+    border-radius: 11px;
+  }
+
+  .brand--switch {
+    min-height: 44px;
+    margin: -3px 0;
+    padding: 3px 6px 3px 0;
+  }
+
+  .brand__title {
+    font-size: 17.5px;
+  }
+
+  .brand__sub {
+    margin-top: 1px;
+    font-size: 11.5px;
+  }
+
+  /* leave exactly the dock's band free at the bottom, so the page only
+     scrolls when the content genuinely cannot clear the dock */
+  .main--home {
+    padding-top: 3px;
+    padding-bottom: calc(88px + env(safe-area-inset-bottom));
+  }
+
+  .metric-tabs {
+    margin-top: 0;
+  }
+
+  .metric-tab {
+    min-height: 50px;
+    gap: 1px;
+    padding: 4px 4px 7px;
+  }
+
+  .metric-tab + .metric-tab {
+    padding-left: 13px;
+  }
+
+  .metric-tab + .metric-tab::before {
+    top: 9px;
+    bottom: 9px;
+  }
+
+  .metric-tab__name {
+    font-size: 12px;
+  }
+
+  .metric-tab__value {
+    font-size: 20px;
+  }
+
+  .metric-tab__value small {
+    font-size: 10.5px;
+  }
+
+  .standing {
+    padding-top: 6px;
+  }
+
+  .standing__when {
+    font-size: 12px;
+    line-height: 1.4;
+  }
+
+  .standing__main {
+    margin-top: 1px;
+  }
+
+  .standing__number {
+    font-size: clamp(50px, 14.5vw, 62px);
+  }
+
+  .standing__unit {
+    font-size: 17px;
+  }
+
+  .stamp {
+    width: 60px;
+    height: 60px;
+    margin-right: 2px;
+    border-width: 1.4px;
+  }
+
+  .stamp::before {
+    inset: 3.5px;
+  }
+
+  .stamp__small {
+    margin-bottom: 0;
+    padding-left: 0.06em;
+    font-size: 8px;
+    letter-spacing: 0.06em;
+  }
+
+  .stamp__number {
+    font-size: 25px;
+  }
+
+  .stamp--decimal .stamp__number {
+    font-size: 21px;
+  }
+
+  .stamp--wide .stamp__number {
+    font-size: 16px;
+  }
+
+  .standing__verdict {
+    margin-top: 3px;
+    font-size: 17px;
+    line-height: 1.25;
+  }
+
+  .standing__verdict--unrated {
+    margin-top: 5px;
+    font-size: 16px;
+    line-height: 1.35;
+  }
+
+  .ruler {
+    margin-top: 18px;
+    padding-top: 6px;
+    height: 36px;
+  }
+
+  .ruler__value {
+    top: -17px;
+    padding: 1px 6px 1.5px;
+    font-size: 9.5px;
+  }
+
+  .ruler__track {
+    height: 8px;
+    border-radius: 5px;
+  }
+
+  .ruler__marker {
+    top: -2px;
+    height: 15px;
+  }
+
+  .ruler__marker i {
+    top: -4px;
+    width: 11px;
+    height: 11px;
+    margin-left: -5.5px;
+    box-shadow: 0 0 0 2px var(--paper), 0 2px 4px rgba(173, 67, 41, 0.3);
+  }
+
+  .ruler__ticks {
+    height: 14px;
+    margin-top: 4px;
+  }
+
+  .ruler__tick {
+    font-size: 9px;
+  }
+
+  .ruler__tick::before {
+    top: -4px;
+    height: 3px;
+  }
+
+  .ruler__minor {
+    top: -3.5px;
+    height: 2px;
+  }
+
+  .standing__delta {
+    margin-top: 4px;
+    font-size: 12px;
+    line-height: 1.45;
+  }
+
+  .standing__delta--block {
+    margin-top: 4px;
+    font-size: 12px;
+    line-height: 1.55;
+  }
+
+  .chart-card {
+    margin-top: 9px;
+    padding: 9px 13px 8px;
+    border-radius: 20px;
+  }
+
+  .chart-card__head {
+    gap: 8px;
+    padding: 0 4px;
+  }
+
+  .chart-title {
+    font-size: 17.5px;
+    line-height: 1.25;
+  }
+
+  .chart-subtitle {
+    margin-top: 0;
+    font-size: 11.5px;
+    line-height: 1.35;
+  }
+
+  .chart-unit {
+    margin-top: 2px;
+    font-size: 12px;
+  }
+
+  .chart-wrap {
+    margin-top: 1px;
+  }
+
+  .chart-legend {
+    margin-top: 1px;
+    padding: 0 4px;
+    gap: 4px 14px;
+    font-size: 11px;
+    line-height: 1.4;
+  }
+
+  .chart-footnote {
+    margin-top: 3px;
+    padding: 0 4px;
+    font-size: 10.5px;
+    line-height: 1.5;
+  }
+
+  .chart-footnote__full {
+    display: none;
+  }
+
+  .chart-footnote__short {
+    display: inline;
+  }
+
+  .chart-data {
+    margin: 3px 4px 0;
+    padding-top: 0;
+  }
+
+  .chart-data summary {
+    min-height: 44px;
+    font-size: 12px;
+  }
+
+  .home-disclaimer {
+    margin: 5px 3px 0;
+    font-size: 10.5px;
+    line-height: 1.45;
   }
 }
 
