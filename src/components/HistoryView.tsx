@@ -1,6 +1,7 @@
 import { METRICS, METRIC_META } from '../lib/standards';
+import type { Metric } from '../lib/standards';
 import { formatAge, formatMonthDayCN, parseISODate, weekdayCN } from '../lib/age';
-import { formatValue } from '../lib/format';
+import { formatDelta, formatValue } from '../lib/format';
 import type { GrowthRecord, GrowthState } from '../lib/storage';
 import { EmptyGlyph } from './BrandMark';
 import { ChevronRightIcon, PlusIcon } from './Icons';
@@ -27,6 +28,20 @@ export function HistoryView({ state, onEdit, onCreate }: Props) {
     else groups.push({ year, items: [record] });
   }
   const latest = records[0];
+
+  // For every record, the most recent earlier value of each metric (skipping
+  // records where that metric was not measured), so each row can say how far
+  // the child moved since the previous stage.
+  const previousByRecord = new Map<string, Record<Metric, number | null>>();
+  const lastValue: Record<Metric, number | null> = { height: null, weight: null, head: null };
+  for (let i = records.length - 1; i >= 0; i--) {
+    const record = records[i];
+    previousByRecord.set(record.id, { ...lastValue });
+    for (const k of METRICS) {
+      const v = record[k];
+      if (typeof v === 'number' && Number.isFinite(v)) lastValue[k] = v;
+    }
+  }
 
   return (
     <section className="history" aria-labelledby="history-title">
@@ -70,10 +85,24 @@ export function HistoryView({ state, onEdit, onCreate }: Props) {
                   const day = p ? String(p.day).padStart(2, '0') : '';
                   const month = p ? `${p.month}月` : '';
                   const age = formatAge(baby.birthDate, record.date);
+                  const previous = previousByRecord.get(record.id);
                   const spoken: string[] = [];
                   for (const k of METRICS) {
                     const v = record[k];
-                    if (typeof v === 'number') spoken.push(`${METRIC_META[k].label} ${formatValue(v)} ${METRIC_META[k].unit}`);
+                    if (typeof v !== 'number' || !Number.isFinite(v)) continue;
+                    const meta = METRIC_META[k];
+                    const prev = previous?.[k] ?? null;
+                    let change = '，首次记录';
+                    if (prev !== null) {
+                      const diff = Math.round((v - prev) * 100) / 100;
+                      change =
+                        diff > 0
+                          ? `，比上次增加 ${formatValue(diff)} ${meta.unit}`
+                          : diff < 0
+                            ? `，比上次减少 ${formatValue(Math.abs(diff))} ${meta.unit}`
+                            : '，与上次持平';
+                    }
+                    spoken.push(`${meta.label} ${formatValue(v)} ${meta.unit}${change}`);
                   }
                   return (
                     <li key={record.id}>
@@ -98,11 +127,25 @@ export function HistoryView({ state, onEdit, onCreate }: Props) {
                           {METRICS.map((k) => {
                             const v = record[k];
                             const meta = METRIC_META[k];
+                            const has = typeof v === 'number' && Number.isFinite(v);
+                            const prev = previous?.[k] ?? null;
+                            let deltaClass = '';
+                            let deltaText = '';
+                            if (has) {
+                              if (prev === null) {
+                                deltaClass = 'is-first';
+                                deltaText = '首次记录';
+                              } else {
+                                const diff = Math.round((v - prev) * 100) / 100;
+                                deltaClass = diff > 0 ? 'is-up' : diff < 0 ? 'is-down' : 'is-flat';
+                                deltaText = `较上次 ${formatDelta(v, prev)}`;
+                              }
+                            }
                             return (
-                              <span key={k} className={`entry__metric${typeof v === 'number' ? '' : ' is-missing'}`}>
+                              <span key={k} className={`entry__metric${has ? '' : ' is-missing'}`}>
                                 <span className="entry__metric-label">{meta.label}</span>
                                 <span className="entry__metric-value">
-                                  {typeof v === 'number' ? (
+                                  {has ? (
                                     <>
                                       {formatValue(v)}
                                       <small>{meta.unit}</small>
@@ -111,6 +154,7 @@ export function HistoryView({ state, onEdit, onCreate }: Props) {
                                     '—'
                                   )}
                                 </span>
+                                {has && <span className={`entry__delta ${deltaClass}`}>{deltaText}</span>}
                               </span>
                             );
                           })}
