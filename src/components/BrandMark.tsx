@@ -1,16 +1,15 @@
-/** The in-app mark: a cream measuring-stem, one new leaf, a coral bud. */
+/** The in-app mark: the illustrated sprout girl from the Sprout logo. */
 export function BrandMark({ size = 38 }: { size?: number }) {
   return (
-    <svg width={size} height={size} viewBox="0 0 512 512" aria-hidden="true" focusable="false" className="brand-mark">
-      <rect width="512" height="512" rx="132" fill="var(--pine)" />
-      <g transform="translate(256 256) scale(0.92) translate(-256 -256)">
-        <path d="M236 388 C236 300 232 228 228 152" fill="none" stroke="#F8F1E2" strokeWidth="38" strokeLinecap="round" />
-        <path d="M240 318 H270 M238 272 H262 M235 226 H266" fill="none" stroke="#1E4B3F" strokeWidth="9" strokeLinecap="round" />
-        <path d="M246 218 C262 144 334 102 420 108 C404 186 338 234 246 218 Z" fill="#A9C79F" />
-        <path d="M262 206 C304 176 350 146 398 124" fill="none" stroke="#1E4B3F" strokeWidth="8" strokeLinecap="round" opacity=".55" />
-        <circle cx="223" cy="140" r="38" fill="#E4633F" />
-      </g>
-    </svg>
+    <img
+      src="/icons/brand-mark.png"
+      width={size}
+      height={size}
+      alt=""
+      aria-hidden="true"
+      draggable={false}
+      className="brand-mark"
+    />
   );
 }
 

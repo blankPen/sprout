@@ -43,7 +43,7 @@ npm test           # Vitest 单元测试（标准数据、百分位、存储、C
 npm run typecheck  # tsc 类型检查
 npm run build      # 生产构建 → dist/
 npm run preview    # 预览 dist → http://127.0.0.1:4173
-node scripts/make-icons.mjs   # 重新生成 PWA 图标（public/icons）
+node scripts/make-icons.mjs   # 从 design/logo-sprout.jpg 重新生成全部图标（public/icons）
 ```
 
 ## 部署到 Cloudflare（Workers Static Assets）
@@ -146,6 +146,7 @@ Pages 的配置同样兼容，只是多一个文件：在 `public/` 下新建 `_
 ## 设计说明
 
 - 方向：**quiet paper ledger**。避免「淡紫粉蓝渐变 + 大圆角 + 玻璃拟态 + 到处描边卡片」那类模板化育儿风；用一个纸面底色、发丝分隔线、留白和一套有主见的字体搭配建立气质。
+- Logo：`design/logo-sprout.jpg`（深绿底 `#065736` 上头顶嫩芽的插画小女孩 + 奶油白 Sprout 字样）是唯一品牌源图。主屏幕图标直接用它：`icon-192/512`、`favicon-48` 为圆角透明底（`any`），`icon-maskable-512` 与 `apple-touch-icon` 为全出血方形由系统裁形，`favicon.svg` 内嵌 64px PNG；应用顶栏用同一张图裁出的女孩头像 `brand-mark.png`（160px，`<img>` 渲染，手机 38px / 桌面 40px），保证小尺寸下只有清晰的脸而不是缩成一团的字样。
 - 色板：纸底 `#f2ecdf`、卡面 `#fbf7ee`、墨绿 `--pine #1e4b3f`、主文字 `#1e2b24`；**珊瑚橙 `#e2603f` 只给孩子自己的实测线和百分位印章**；参考色带用低饱和植物绿。文字对比度按 WCAG 校准（muted ≥ 4.9:1，印章文字 ≥ 4.9:1，图表外沿 ≥ 3:1）。
 - 字体：数字用 Fraunces Variable（大字号、细字重、旧式编辑感）；中文标题用系统宋体（Songti SC / Noto Serif CJK 回退），正文用 PingFang SC / 系统无衬线；数字使用 lining + tabular。
 - 动效：印章盖下、实测线画出、点浮现、百分位尺从 P50 滑到目标位置；切换指标时内容按方向从侧边轻轻滑入（约 34px + 淡入）、页签指示条平滑滑过去；抽屉进入上滑、退出下滑、遮罩淡入淡出；提示条（toast）停留约 2.8 秒后淡出收起；表单提醒/错误文案出现时有轻微淡入。拖拽都是直接写 transform 跟手（不走逐帧 React 状态），回弹用 `cubic-bezier(0.22, 1, 0.36, 1)`。全部尊重 `prefers-reduced-motion`：减弱动效时抽屉直接开关、不做退场等待，动画/过渡压到近乎瞬时。
@@ -187,10 +188,11 @@ src/
     *.test.ts             Vitest 单测（standards / chart / storage / s3 / cloud / csvImport）
   data/wst423.json        官方数值（只读静态资源）
   styles/app.css          全部样式与设计令牌
-public/icons/             PWA 图标（脚本生成）
+public/icons/             PWA 图标、favicon.svg 与顶栏头像 brand-mark.png（脚本生成）
 public/_headers          Cloudflare 响应头（构建时复制到 dist/）
 wrangler.toml            Cloudflare Workers Static Assets 配置：发布 dist/，SPA 回落
-scripts/make-icons.mjs    图标生成
+scripts/make-icons.mjs    从 design/logo-sprout.jpg 生成全部图标（sharp，索引色 PNG 压缩）
+design/logo-sprout.jpg    Logo 源图
 qa/                       浏览器验收脚本（Playwright，驱动本机 Chrome）
 shots/                    验收截图（可删）
 ```
@@ -199,7 +201,7 @@ shots/                    验收截图（可删）
 
 - `npx vitest run`：7 个测试文件、72 个用例通过（standards 16、chart 4、storage 19、s3 8、cloud 9、csvImport 11、format 5）：官方抽查值、月龄网格、插值、五档边界、男女差异、超范围、单调性、一位小数的百分位格式与百分比释义、七个官方锚点回算、图表横轴范围规则；多档案库往返、默认占位档案与键名、忽略无关旧键且不删除、清洗修复、档案新建/切换/删除保护、记录隔离、同日 upsert、编辑冲突、CSV 导出、年龄换算；SigV4 复现 AWS 公开的 *GET Object* 测试向量签名、COS 虚拟主机地址与查询串规范化、分页列举、404/403/NoSuchBucket/网络错误映射、Path-style；配置校验（COS 必须带 APPID、前缀清洗）、密钥不进备份、备份文件校验与摘要重算、设备身份与元数据、`performBackup` 先快照后 latest 并按设备目录清理到 8 份、`listCloudBackups` 聚合多设备并跳过损坏文件；数值格式化与差值符号（增加带 `+`、减少带 `−`、持平 `±0`、两位小数舍入与去尾零）；CSV 导入的导出往返、UTF-8 BOM / GBK / UTF-16 解码、制表符与分号分隔、任意列序与多余列、带引号与字段内换行时的行号、五种日期写法与全角数字、单位后缀与空值记号、同日多行合并、八类坏行逐行报错并跳过、表头缺失 / 空文件报格式错误、合并进档案时新增 / 更新 / 保持不变 / 补齐缺失指标 / 无改动时原样返回。
 - `npx tsc -b --noEmit`：无类型错误。
-- `npm run build`：成功；产出 `dist/`、`manifest.webmanifest`、`sw.js`、`registerSW.js`、`workbox-*.js`、`icons/`、`_headers`，预缓存 20 项（约 525 KiB）。
+- `npm run build`：成功；产出 `dist/`、`manifest.webmanifest`、`sw.js`、`registerSW.js`、`workbox-*.js`、`icons/`、`_headers`，预缓存 21 项（约 749 KiB）。
 - Cloudflare Workers Static Assets 本地模拟（`npx wrangler dev`，读取 `wrangler.toml`）：`/` 与深链 `/some/deep/link` 均返回 app shell（200）；`/assets/*` 返回 `Cache-Control: public, max-age=31536000, immutable`，`/sw.js`、`/workbox-*.js`、`/registerSW.js`、`/manifest.webmanifest`、`/index.html` 返回 `no-cache`，`/icons/*` 一天，CSP 与其余安全头生效；`/_headers`、`/wrangler.toml` 等不作为文件暴露。在该环境下重跑 `qa/flow_cloud.py`（67 项全过）、`qa/flow_record.py`（含 CSV 导出下载，控制台无报错）、`qa/flow_pwa.py`（Service Worker 激活并接管、清单与三个图标 200、断网刷新后主视图仍在、离线仍可保存记录）全部通过。`npx wrangler deploy --dry-run` 校验通过（读取 19 个资源文件，无需登录）。
 - 浏览器验收（Playwright + 本机 Chrome，脚本在 `qa/`）：在 320 / 360 / 390 / 768 / 1280 宽度截图核对；通过真实 UI 走通「空表单报错 → 录入三项 → 同日再记变更新 → 换日期新增 → 软提醒仍可保存 → 非法值拦截 → 历史列表 → 编辑撞日期 → 删除确认 → 切换男童 → 导出 CSV」；验证图表悬停/键盘提示、数据表、头围超 3 岁只展示数值、键盘页签；生产预览下 Service Worker 激活，断网刷新可打开并继续记录。
 - 交互验收（`qa/flow_interact.py`，390×844 触屏上下文，CDP 派发真实 touch 事件 + 指针拖拽）：左滑身高→体重、右滑返回、快速轻扫切换、慢速短拖弹回、头围端左滑阻尼不回绕、竖直手势只滚动不切换、在图表上滑动逐条选点且不切指标（提示与参考线实时跟随）、从空白处起手滑动按时间轴选最近点、竖直拖动图表只滚页面不闪提示、轻点图表圆点出提示且不出现边框或焦点环（只有键盘 Tab 聚焦才显示焦点环）、点空白同时收起提示与参考线、聚焦后方向键切换与 Esc 收起、展开数据表时最近的记录排在最上面且表头说明按时间倒序；页签指示条落到当前指标下方，切页时入场动画方向正确（`paneInNext` / `paneInPrev`）；抽屉打开后身高输入框自动聚焦，Enter 身高→体重→头围→保存，toast 进入/退场（`toastOut`）正常移除；× / Esc / 遮罩 / 下拉手柄四种关闭路径与下拉跟手、遮罩变淡、轻拉弹回、上拉阻尼均通过；设置抽屉同样可关闭；`prefers-reduced-motion: reduce` 下关闭与下拉关闭均立即生效；320 宽度无横向溢出、抽屉不超出视口；控制台无报错。
