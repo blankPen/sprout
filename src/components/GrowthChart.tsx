@@ -522,7 +522,7 @@ export function GrowthChart({ metric, baby, records }: Props) {
           <div className="chart-data__scroll">
             <table>
               <caption className="sr-only">
-                {baby.name}的{meta.label}测量记录，按时间正序
+                {baby.name}的{meta.label}测量记录，按时间倒序（最近的在前）
               </caption>
               <thead>
                 <tr>
@@ -533,7 +533,7 @@ export function GrowthChart({ metric, baby, records }: Props) {
                 </tr>
               </thead>
               <tbody>
-                {points.map((p) => (
+                {[...points].reverse().map((p) => (
                   <tr key={p.record.id}>
                     <td>{p.record.date}</td>
                     <td>{formatAge(baby.birthDate, p.record.date)}</td>

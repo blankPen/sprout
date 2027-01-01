@@ -244,6 +244,15 @@ with sync_playwright() as p:
     check('Esc clears keyboard selection', not k2['tip'] and not k2['guide'], k2['tip'])
     pg.evaluate("document.querySelector('.chart-svg').blur()"); pg.wait_for_timeout(80)
 
+    # data table opens with the newest measurement on top
+    pg.evaluate("document.querySelector('.chart-data').open = true"); pg.wait_for_timeout(140)
+    rows = pg.evaluate("[...document.querySelectorAll('.chart-data tbody tr')].map(tr => tr.cells[0].textContent)")
+    check('data table lists measurements newest first', len(rows) == 8 and rows == sorted(rows, reverse=True) and rows[0] == '2026-12-19' and rows[-1] == '2023-04-20', rows)
+    cap = pg.evaluate("document.querySelector('.chart-data caption')?.textContent || ''")
+    check('data table caption says reverse chronological', '按时间倒序' in cap, cap)
+    shot(pg, 'ix-chart-table-390.png')
+    pg.evaluate("document.querySelector('.chart-data').open = false"); pg.wait_for_timeout(80)
+
     # keyboard tabs
     pg.focus('#tab-height'); pg.keyboard.press('ArrowRight'); pg.wait_for_timeout(450)
     kb = pg.evaluate("({active:document.querySelector('.metric-tab.is-active')?.id, focus:document.activeElement?.id})")
