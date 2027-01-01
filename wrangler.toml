@@ -1,0 +1,11 @@
+# Cloudflare Workers Static Assets deployment (Workers Builds).
+# The app is a pure static PWA: the Worker has no script, wrangler only
+# uploads ./dist and lets Cloudflare serve it. Build first: npm run build.
+name = "sprout"
+compatibility_date = "2026-12-01"
+
+[assets]
+directory = "./dist"
+# Unknown paths (deep links, stale bookmarks, an installed PWA resuming an old
+# URL) fall back to the app shell instead of 404. Real files still win.
+not_found_handling = "single-page-application"

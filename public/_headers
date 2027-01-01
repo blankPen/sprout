@@ -1,4 +1,5 @@
-# Cloudflare Pages response headers. Applied from the build output directory.
+# Cloudflare response headers for Workers Static Assets (also read by Pages).
+# Applied from the build output directory, dist/.
 
 /*
   X-Content-Type-Options: nosniff

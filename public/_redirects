@@ -1,4 +1,0 @@
-# Cloudflare Pages routing. The app is a single page with no server routes, but
-# any unknown path (deep link, stale bookmark, installed PWA resuming an old URL)
-# should land on the app shell instead of a 404. Real files are still served.
-/*    /index.html   200
