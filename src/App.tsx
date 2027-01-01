@@ -3,6 +3,8 @@ import { METRICS, METRIC_META } from './lib/standards';
 import { formatAge, formatDateTimeCN, formatMonthDayCN, todayISO } from './lib/age';
 import { formatValue } from './lib/format';
 import { downloadCsv } from './lib/export';
+import { applyCsvRows } from './lib/csvImport';
+import type { CsvRow } from './lib/csvImport';
 import {
   SaveError,
   activeProfile,
@@ -28,6 +30,7 @@ import { HistoryView } from './components/HistoryView';
 import { RecordSheet } from './components/RecordSheet';
 import type { SaveResult } from './components/RecordSheet';
 import { SettingsSheet } from './components/SettingsSheet';
+import type { ImportResult } from './components/SettingsSheet';
 import { ProfileSheet } from './components/ProfileSheet';
 import { CloudSheet } from './components/CloudSheet';
 
@@ -234,6 +237,30 @@ export default function App() {
     showToast('已导出 CSV 备份');
   }
 
+  function handleImportCsv(rows: CsvRow[]): ImportResult {
+    try {
+      const nowIso = new Date().toISOString();
+      const outcome = applyCsvRows(state, rows, nowIso);
+      if (outcome.created === 0 && outcome.updated === 0) {
+        return { ok: true, created: 0, updated: 0, unchanged: outcome.unchanged };
+      }
+      const nextLibrary = replaceProfile(library, outcome.state, nowIso);
+      if (!saveLibrary(nextLibrary)) {
+        return { ok: false, message: '没能写入本机存储，请检查浏览器是否禁用了网站数据或空间已满。' };
+      }
+      setLibrary(nextLibrary);
+      setFreshKey((k) => k + 1);
+      const parts: string[] = [];
+      if (outcome.created > 0) parts.push(`新增 ${outcome.created} 条`);
+      if (outcome.updated > 0) parts.push(`更新 ${outcome.updated} 条`);
+      showToast(`已导入 CSV：${parts.join('、')}`);
+      haptic();
+      return { ok: true, created: outcome.created, updated: outcome.updated, unchanged: outcome.unchanged };
+    } catch {
+      return { ok: false, message: '导入没有成功，请再试一次。' };
+    }
+  }
+
   let cloudLine: string;
   if (!cloud.config) cloudLine = '未配置：把档案备份到腾讯云 COS 等对象存储';
   else if (cloud.phase === 'backing-up') cloudLine = '正在备份到云端…';
@@ -359,6 +386,7 @@ export default function App() {
             setCloudOpen(true);
           }}
           onExport={handleExport}
+          onImport={handleImportCsv}
         />
       )}
 

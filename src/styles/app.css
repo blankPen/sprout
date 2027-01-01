@@ -2275,6 +2275,68 @@ button:disabled {
   margin-top: 12px;
 }
 
+/* CSV import: review before applying, then a short report with skipped rows. */
+.import-panel {
+  margin-top: 12px;
+  padding: 12px 13px 13px;
+  border: 1px solid var(--line-strong);
+  border-radius: 15px;
+  background: var(--surface-strong);
+  animation: noteIn 0.22s var(--ease) both;
+}
+
+.about-block p.import-panel__title {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.55;
+  letter-spacing: 0.01em;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+
+.about-block p.import-panel__desc {
+  margin-top: 4px;
+  font-size: 12.5px;
+  line-height: 1.65;
+  color: var(--ink-soft);
+}
+
+.import-problems {
+  max-height: 148px;
+  margin: 9px 0 0;
+  padding: 8px 10px;
+  overflow-y: auto;
+  border-radius: 11px;
+  background: #fbe9e1;
+  list-style: none;
+  font-size: 12px;
+  line-height: 1.65;
+  color: #872f21;
+  overflow-wrap: anywhere;
+}
+
+.import-problems li + li {
+  margin-top: 2px;
+}
+
+.import-panel__actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+  margin-top: 12px;
+}
+
+.import-panel__actions--single {
+  grid-template-columns: 1fr;
+}
+
+.import-panel__actions .btn {
+  min-height: 46px;
+  padding: 0 12px;
+  font-size: 14.5px;
+}
+
 .settings-colophon {
   margin: 26px 0 4px;
   text-align: center;

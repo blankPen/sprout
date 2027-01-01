@@ -1,14 +1,45 @@
-import { useState } from 'react';
-import type { FormEvent } from 'react';
+import { useRef, useState } from 'react';
+import type { ChangeEvent, FormEvent } from 'react';
 import type { Sex } from '../lib/standards';
 import { formatAge } from '../lib/age';
 import { coverage } from '../lib/standards';
 import type { GrowthState } from '../lib/storage';
+import {
+  CsvFormatError,
+  MAX_CSV_BYTES,
+  applyCsvRows,
+  decodeCsvBytes,
+  parseGrowthCsv,
+} from '../lib/csvImport';
+import type { CsvProblem, CsvRow } from '../lib/csvImport';
 import type { SaveResult } from './RecordSheet';
 import { Sheet } from './Sheet';
 import { BabyFields } from './BabyFields';
-import { ChevronRightIcon, CloudIcon, DownloadIcon } from './Icons';
+import { ChevronRightIcon, CloudIcon, DownloadIcon, UploadIcon } from './Icons';
 import { APP_NAME, APP_NAME_EN } from '../lib/brand';
+
+export type ImportResult =
+  | { ok: true; created: number; updated: number; unchanged: number }
+  | { ok: false; message: string };
+
+type ImportView =
+  | {
+      phase: 'review';
+      fileName: string;
+      rows: CsvRow[];
+      problems: CsvProblem[];
+      created: number;
+      updated: number;
+      unchanged: number;
+    }
+  | {
+      phase: 'done';
+      fileName: string;
+      problems: CsvProblem[];
+      created: number;
+      updated: number;
+      unchanged: number;
+    };
 
 interface Props {
   state: GrowthState;
@@ -20,15 +51,103 @@ interface Props {
   onDeleteProfile: () => SaveResult;
   onOpenCloud: () => void;
   onExport: () => void;
+  onImport: (rows: CsvRow[]) => ImportResult;
 }
 
-export function SettingsSheet({ state, today, profileCount, cloudSummary, onClose, onSaveBaby, onDeleteProfile, onOpenCloud, onExport }: Props) {
+function countText(created: number, updated: number, unchanged: number): string {
+  const parts: string[] = [];
+  if (created > 0) parts.push(`新增 ${created} 条`);
+  if (updated > 0) parts.push(`更新 ${updated} 天已有记录`);
+  if (unchanged > 0) parts.push(`${unchanged} 条不变`);
+  return parts.join('、');
+}
+
+export function SettingsSheet({
+  state,
+  today,
+  profileCount,
+  cloudSummary,
+  onClose,
+  onSaveBaby,
+  onDeleteProfile,
+  onOpenCloud,
+  onExport,
+  onImport,
+}: Props) {
   const { baby, records } = state;
   const [name, setName] = useState(baby.name);
   const [gender, setGender] = useState<Sex>(baby.gender);
   const [birthDate, setBirthDate] = useState(baby.birthDate);
   const [error, setError] = useState<string | null>(null);
   const [confirmingDelete, setConfirmingDelete] = useState(false);
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const [importView, setImportView] = useState<ImportView | null>(null);
+  const [importError, setImportError] = useState<string | null>(null);
+
+  async function handleImportFile(e: ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    // Reset so picking the same file again still fires a change event.
+    e.target.value = '';
+    if (!file) return;
+    setImportError(null);
+    setImportView(null);
+    if (file.size === 0) {
+      setImportError('这个文件是空的，没有内容可以导入。');
+      return;
+    }
+    if (file.size > MAX_CSV_BYTES) {
+      setImportError('文件太大了（超过 2 MB），请确认选的是芽记导出的 CSV 备份。');
+      return;
+    }
+    try {
+      const text = decodeCsvBytes(await file.arrayBuffer());
+      const parsed = parseGrowthCsv(text, { birthDate: baby.birthDate, today });
+      // Dry-run the merge purely to show what would change before asking.
+      const preview = applyCsvRows(state, parsed.rows);
+      setImportView({
+        phase: 'review',
+        fileName: file.name,
+        rows: parsed.rows,
+        problems: parsed.problems,
+        created: preview.created,
+        updated: preview.updated,
+        unchanged: preview.unchanged,
+      });
+    } catch (err) {
+      setImportError(err instanceof CsvFormatError ? err.message : '这个文件没能读出来，请确认它是 CSV 文本文件后再试。');
+    }
+  }
+
+  function confirmImport() {
+    if (!importView || importView.phase !== 'review') return;
+    const result = onImport(importView.rows);
+    if (!result.ok) {
+      setImportError(result.message);
+      return;
+    }
+    setImportError(null);
+    setImportView({
+      phase: 'done',
+      fileName: importView.fileName,
+      problems: importView.problems,
+      created: result.created,
+      updated: result.updated,
+      unchanged: result.unchanged,
+    });
+  }
+
+  function renderProblems(problems: CsvProblem[]) {
+    if (problems.length === 0) return null;
+    const shown = problems.slice(0, 6);
+    return (
+      <ul className="import-problems" aria-label="没有导入的行">
+        {shown.map((p, i) => (
+          <li key={`${p.line}-${i}`}>第 {p.line} 行：{p.message}</li>
+        ))}
+        {problems.length > shown.length && <li>…还有 {problems.length - shown.length} 行没有导入</li>}
+      </ul>
+    );
+  }
 
   function submit(e: FormEvent) {
     e.preventDefault();
@@ -183,6 +302,89 @@ export function SettingsSheet({ state, today, profileCount, cloudSummary, onClos
               ? `这里只导出 ${baby.name} 当前的 ${records.length} 条记录，可用 Excel、WPS 或 Numbers 打开。`
               : '有了第一条记录之后，就可以导出备份了。'}
           </p>
+
+          <input
+            ref={fileInputRef}
+            type="file"
+            accept=".csv,text/csv,text/plain"
+            className="sr-only"
+            tabIndex={-1}
+            aria-hidden="true"
+            onChange={handleImportFile}
+          />
+          <button
+            type="button"
+            className="btn btn--outline export-btn"
+            onClick={() => {
+              setImportError(null);
+              setImportView(null);
+              fileInputRef.current?.click();
+            }}
+          >
+            <UploadIcon size={19} />
+            从 CSV 导入
+          </button>
+          <p className="about-block__small">
+            导入到 {baby.name} 的档案里：可以是芽记导出的 CSV，也可以是自己用 Excel、WPS 或 Numbers 整理的表。第一行要有「日期」，以及「身高（cm）」「体重（kg）」「头围（cm）」中至少一列；同一天只保留一条，CSV 里列出的数值会覆盖原值，不会删除其他记录。
+          </p>
+
+          {importError && (
+            <p className="form-note form-note--error" role="alert">
+              {importError}
+            </p>
+          )}
+
+          {importView?.phase === 'review' && (
+            <div className="import-panel" role="status" aria-live="polite">
+              <p className="import-panel__title">
+                {importView.rows.length > 0
+                  ? `从《${importView.fileName}》导入 ${importView.rows.length} 条记录？`
+                  : `《${importView.fileName}》里没有可以导入的记录`}
+              </p>
+              <p className="import-panel__desc">
+                {importView.created > 0 || importView.updated > 0
+                  ? `确认后会${countText(importView.created, importView.updated, importView.unchanged)}。`
+                  : importView.rows.length > 0
+                    ? '这些记录和现有的完全一样，不需要改动。'
+                    : '文件里只有表头或没有有效的数值行。'}
+                {importView.problems.length > 0 && `另有 ${importView.problems.length} 行有问题，不会导入。`}
+              </p>
+              {renderProblems(importView.problems)}
+              <div className={`import-panel__actions${importView.rows.length === 0 ? ' import-panel__actions--single' : ''}`}>
+                {importView.rows.length > 0 ? (
+                  <>
+                    <button type="button" className="btn btn--ghost" onClick={() => setImportView(null)} autoFocus>
+                      取消
+                    </button>
+                    <button type="button" className="btn btn--primary" onClick={confirmImport}>
+                      确认导入
+                    </button>
+                  </>
+                ) : (
+                  <button type="button" className="btn btn--ghost" onClick={() => setImportView(null)} autoFocus>
+                    知道了
+                  </button>
+                )}
+              </div>
+            </div>
+          )}
+
+          {importView?.phase === 'done' && (
+            <div className="import-panel import-panel--done" role="status" aria-live="polite">
+              <p className="import-panel__title">已从《{importView.fileName}》导入</p>
+              <p className="import-panel__desc">
+                {countText(importView.created, importView.updated, importView.unchanged) || '没有需要改动的记录'}。
+                {importView.problems.length > 0 && `另有 ${importView.problems.length} 行有问题，没有导入。`}
+              </p>
+              {renderProblems(importView.problems)}
+              <div className="import-panel__actions import-panel__actions--single">
+                <button type="button" className="btn btn--ghost" onClick={() => setImportView(null)}>
+                  知道了
+                </button>
+              </div>
+            </div>
+          )}
+
           <p className="about-block__small">
             想让它像 App 一样常驻桌面？在浏览器分享菜单里选「添加到主屏幕」，以后点图标就能直接打开，断网也能用。
           </p>
