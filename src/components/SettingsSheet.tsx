@@ -1,0 +1,201 @@
+import { useState } from 'react';
+import type { FormEvent } from 'react';
+import type { Sex } from '../lib/standards';
+import { formatAge } from '../lib/age';
+import { coverage } from '../lib/standards';
+import type { GrowthState } from '../lib/storage';
+import type { SaveResult } from './RecordSheet';
+import { Sheet } from './Sheet';
+import { BabyFields } from './BabyFields';
+import { ChevronRightIcon, CloudIcon, DownloadIcon } from './Icons';
+import { APP_NAME, APP_NAME_EN } from '../lib/brand';
+
+interface Props {
+  state: GrowthState;
+  today: string;
+  profileCount: number;
+  cloudSummary: string;
+  onClose: () => void;
+  onSaveBaby: (patch: { name: string; gender: Sex; birthDate: string }) => SaveResult;
+  onDeleteProfile: () => SaveResult;
+  onOpenCloud: () => void;
+  onExport: () => void;
+}
+
+export function SettingsSheet({ state, today, profileCount, cloudSummary, onClose, onSaveBaby, onDeleteProfile, onOpenCloud, onExport }: Props) {
+  const { baby, records } = state;
+  const [name, setName] = useState(baby.name);
+  const [gender, setGender] = useState<Sex>(baby.gender);
+  const [birthDate, setBirthDate] = useState(baby.birthDate);
+  const [error, setError] = useState<string | null>(null);
+  const [confirmingDelete, setConfirmingDelete] = useState(false);
+
+  function submit(e: FormEvent) {
+    e.preventDefault();
+    setError(null);
+    if (!name.trim()) {
+      setError('先告诉小册子，宝宝的小名叫什么吧。');
+      return;
+    }
+    const result = onSaveBaby({ name, gender, birthDate });
+    if (!result.ok) setError(result.message ?? '没有保存成功，请再试一次。');
+  }
+
+  const childWord = gender === 'girls' ? '女童' : '男童';
+  const headMax = coverage('head').max;
+  const growthMax = coverage('height').max;
+
+  return (
+    <Sheet labelledBy="settings-title" closeLabel="关掉档案与设置" onClose={onClose} className="sheet--settings">
+      <div className="sheet__scroll">
+        <header className="sheet__head">
+          <h2 id="settings-title" className="sheet__title">
+            宝宝档案
+          </h2>
+          <p className="sheet__lede">
+            {baby.name}现在的档案：{baby.gender === 'girls' ? '女宝宝' : '男宝宝'}，{formatAge(baby.birthDate, today)}。换成男宝宝或改出生日期，标准会跟着切换重算。
+          </p>
+        </header>
+
+        <form id="profile-form" className="profile-form" onSubmit={submit} noValidate>
+          <BabyFields
+            idPrefix="baby"
+            name={name}
+            gender={gender}
+            birthDate={birthDate}
+            today={today}
+            onName={(v) => {
+              setError(null);
+              setName(v);
+            }}
+            onGender={(v) => {
+              setError(null);
+              setGender(v);
+            }}
+            onBirthDate={(v) => {
+              setError(null);
+              setBirthDate(v);
+            }}
+          />
+
+          {error && (
+            <p className="form-note form-note--error" role="alert">
+              {error}
+            </p>
+          )}
+        </form>
+
+        <div className="profile-danger">
+          {profileCount > 1 ? (
+            confirmingDelete ? (
+              <div className="delete-confirm profile-danger__confirm">
+                <p className="delete-confirm__title">
+                  删除 {baby.name} 的档案和 {records.length} 条记录？
+                </p>
+                <p id="profile-delete-desc" className="delete-confirm__desc">
+                  删掉就找不回来了；云端已有的备份不会自动删除。
+                </p>
+                <div className="delete-confirm__actions">
+                  <button type="button" className="btn btn--ghost" onClick={() => setConfirmingDelete(false)} autoFocus>
+                    先留着
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn--danger"
+                    onClick={() => {
+                      const result = onDeleteProfile();
+                      if (!result.ok) {
+                        setConfirmingDelete(false);
+                        setError(result.message ?? '没有删除成功，请再试一次。');
+                      }
+                    }}
+                  >
+                    确认删除
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <button
+                type="button"
+                className="profile-danger__link"
+                onClick={() => {
+                  setError(null);
+                  setConfirmingDelete(true);
+                }}
+              >
+                删除 {baby.name} 的档案…
+              </button>
+            )
+          ) : (
+            <p className="profile-hint">现在只有 {baby.name} 一个档案；点顶部的名字可以新建更多宝宝档案。</p>
+          )}
+        </div>
+
+        <section className="about-block" aria-labelledby="about-standard-title">
+          <h3 id="about-standard-title" className="about-block__title">
+            关于这份生长标准
+          </h3>
+          <p>
+            这里的百分位数据来自中华人民共和国卫生行业标准{' '}
+            <strong>WS/T 423—2022《7 岁以下儿童生长标准》</strong>（国家卫生健康委员会 2022-09-19 发布，2023-03-01
+            实施）附录里的{childWord}年龄别体重、年龄别身长/身高、年龄别头围数据。
+          </p>
+          <p>
+            标准表出生至 2 岁按月龄列示，2 岁后每 3 个月一档，身高和体重表列至 6 岁 9 个月（{growthMax} 月龄）；<strong>头围只公布到 3 岁（{headMax} 月龄）</strong>。测量时的月龄落在两档之间时，本应用按相邻两档的官方数值做线性换算；超出标准表范围的点只展示实测值，不延伸标准线，也不做百分位判定。曲线横轴只画到最近一次记录之后 1–2 岁（还没有记录时预览到 2 岁），不会把整张表都铺出来。
+          </p>
+          <p>
+            曲线背景里的七条线，是标准公布的 P3、P10、P25、P50、P75、P90、P97。连续的「约第 X 百分位」细化到 0.1，由这七个官方锚点换算估算，是约数，不代表标准本身公布了更细的精度；它的意思是大约有 X% 的同龄人低于这个测量值。五档位置（偏低 / 中等偏下 / 中等 / 中等偏上 / 偏高）对应标准里的「下 / 中下 / 中 / 中上 / 上」。年龄别体重只表示同年龄的体重位置，不等于胖瘦评价。
+          </p>
+          <p className="about-block__gentle">
+            这些描述只说明测量值在同龄同性别小朋友中的相对位置，不是健康或发育诊断。如果你对生长曲线有担心，请携记录咨询儿保医生。
+          </p>
+        </section>
+
+        <section className="about-block" aria-labelledby="about-data-title">
+          <h3 id="about-data-title" className="about-block__title">
+            数据与备份
+          </h3>
+          <p>
+            记录先保存在这台设备的浏览器里，离线也能记；开启云备份后，每次改动会自动上传一份到你的对象存储（腾讯云 COS / S3 兼容）。换手机时填同一组配置，就能从云端恢复全部档案。
+          </p>
+          <button
+            type="button"
+            className="cloud-entry"
+            onClick={() => {
+              onOpenCloud();
+            }}
+          >
+            <span className="cloud-entry__icon" aria-hidden="true">
+              <CloudIcon size={22} />
+            </span>
+            <span className="cloud-entry__text">
+              <strong>云备份与恢复</strong>
+              <small>{cloudSummary}</small>
+            </span>
+            <ChevronRightIcon size={18} className="cloud-entry__chevron" />
+          </button>
+          <button type="button" className="btn btn--outline export-btn" onClick={onExport} disabled={records.length === 0}>
+            <DownloadIcon size={19} />
+            导出 CSV 备份
+          </button>
+          <p className="about-block__small">
+            {records.length > 0
+              ? `这里只导出 ${baby.name} 当前的 ${records.length} 条记录，可用 Excel、WPS 或 Numbers 打开。`
+              : '有了第一条记录之后，就可以导出备份了。'}
+          </p>
+          <p className="about-block__small">
+            想让它像 App 一样常驻桌面？在浏览器分享菜单里选「添加到主屏幕」，以后点图标就能直接打开，断网也能用。
+          </p>
+        </section>
+
+        <p className="settings-colophon">{APP_NAME} {APP_NAME_EN} · {baby.name}的成长记录 · 本地优先</p>
+      </div>
+
+      <footer className="sheet__foot">
+        <button type="submit" form="profile-form" className="btn btn--primary btn--block">
+          保存档案
+        </button>
+      </footer>
+    </Sheet>
+  );
+}

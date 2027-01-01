@@ -1,0 +1,101 @@
+import type { SVGProps } from 'react';
+
+type IconProps = SVGProps<SVGSVGElement> & { size?: number };
+
+function base({ size = 22, ...rest }: IconProps) {
+  return {
+    width: size,
+    height: size,
+    viewBox: '0 0 24 24',
+    fill: 'none',
+    stroke: 'currentColor',
+    strokeWidth: 1.7,
+    strokeLinecap: 'round' as const,
+    strokeLinejoin: 'round' as const,
+    'aria-hidden': true,
+    focusable: false,
+    ...rest,
+  };
+}
+
+export function PlusIcon(props: IconProps) {
+  return (
+    <svg {...base(props)}>
+      <path d="M12 5.5v13M5.5 12h13" />
+    </svg>
+  );
+}
+
+/** A rising growth curve with a small measured point. */
+export function GrowthIcon(props: IconProps) {
+  return (
+    <svg {...base(props)}>
+      <path d="M4.5 18.5c2.6-.2 4.1-1.4 5.1-3.6 1.1-2.5 1.5-5.8 3.2-7.2 1.4-1.1 3.1-.9 4.4.2" />
+      <circle cx="17.4" cy="8" r="1.9" fill="currentColor" stroke="none" />
+      <path d="M4.2 20h15.6" opacity=".35" />
+    </svg>
+  );
+}
+
+/** A little bound ledger for the history tab. */
+export function LedgerIcon(props: IconProps) {
+  return (
+    <svg {...base(props)}>
+      <path d="M6.2 4.5h10.3a2 2 0 0 1 2 2v11a2 2 0 0 1-2 2H6.2z" />
+      <path d="M6.2 4.5v15" opacity=".55" />
+      <path d="M9.6 9h5.4M9.6 12.2h5.4M9.6 15.4h3.2" />
+    </svg>
+  );
+}
+
+export function CloseIcon(props: IconProps) {
+  return (
+    <svg {...base(props)}>
+      <path d="M6.5 6.5l11 11M17.5 6.5l-11 11" />
+    </svg>
+  );
+}
+
+export function ChevronRightIcon(props: IconProps) {
+  return (
+    <svg {...base(props)}>
+      <path d="M9.5 6l6 6-6 6" />
+    </svg>
+  );
+}
+
+
+export function DownloadIcon(props: IconProps) {
+  return (
+    <svg {...base(props)}>
+      <path d="M12 4v10.5M7.8 10.6L12 14.8l4.2-4.2M4.5 19.5h15" />
+    </svg>
+  );
+}
+
+export function CheckIcon(props: IconProps) {
+  return (
+    <svg {...base(props)}>
+      <path d="M5 12.6l4.4 4.3L19 7.3" />
+    </svg>
+  );
+}
+
+
+export function ChevronDownIcon(props: IconProps) {
+  return (
+    <svg {...base(props)}>
+      <path d="M6.5 9.5 12 15l5.5-5.5" />
+    </svg>
+  );
+}
+
+/** Cloud with an upward arrow: backup to object storage. */
+export function CloudIcon(props: IconProps) {
+  return (
+    <svg {...base(props)}>
+      <path d="M7.2 18.5h9.6a4 4 0 0 0 .7-7.94A5.8 5.8 0 0 0 6.4 9.3a4.65 4.65 0 0 0 .8 9.2Z" />
+      <path d="M12 15.6V9.9m0 0-2.3 2.3M12 9.9l2.3 2.3" />
+    </svg>
+  );
+}

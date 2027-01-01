@@ -1,0 +1,71 @@
+import { useRef } from 'react';
+import type { CSSProperties } from 'react';
+import { METRICS, METRIC_META } from '../lib/standards';
+import type { Metric } from '../lib/standards';
+import type { GrowthRecord } from '../lib/storage';
+import { formatValue, latestWithMetric } from '../lib/format';
+
+interface Props {
+  records: GrowthRecord[];
+  value: Metric;
+  onChange: (m: Metric) => void;
+}
+
+/** Three quiet ledger columns; the active one is marked with a coral rule. */
+export function MetricTabs({ records, value, onChange }: Props) {
+  const refs = useRef<Record<string, HTMLButtonElement | null>>({});
+
+  function onKeyDown(e: React.KeyboardEvent, index: number) {
+    if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return;
+    e.preventDefault();
+    const dir = e.key === 'ArrowRight' ? 1 : -1;
+    const next = METRICS[(index + dir + METRICS.length) % METRICS.length];
+    onChange(next);
+    refs.current[next]?.focus();
+  }
+
+  return (
+    <div
+      className="metric-tabs"
+      role="tablist"
+      aria-label="选择要查看的指标"
+      style={{ '--active-index': METRICS.indexOf(value) } as CSSProperties}
+    >
+      <span className="metric-tabs__indicator" aria-hidden="true" />
+      {METRICS.map((m, i) => {
+        const meta = METRIC_META[m];
+        const latest = latestWithMetric(records, m);
+        const active = value === m;
+        return (
+          <button
+            key={m}
+            ref={(el) => {
+              refs.current[m] = el;
+            }}
+            id={`tab-${m}`}
+            type="button"
+            role="tab"
+            aria-selected={active}
+            aria-controls="metric-panel"
+            tabIndex={active ? 0 : -1}
+            className={`metric-tab${active ? ' is-active' : ''}${latest ? '' : ' is-empty'}`}
+            onClick={() => onChange(m)}
+            onKeyDown={(e) => onKeyDown(e, i)}
+          >
+            <span className="metric-tab__name">{meta.label}</span>
+            <span className="metric-tab__value">
+              {latest ? (
+                <>
+                  {formatValue(latest.value)}
+                  <small>{meta.unit}</small>
+                </>
+              ) : (
+                '—'
+              )}
+            </span>
+          </button>
+        );
+      })}
+    </div>
+  );
+}
