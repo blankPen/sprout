@@ -9,6 +9,9 @@ dist/
 shots/
 coverage/
 
+# wrangler / Pages local emulation
+.wrangler/
+
 # editor / OS
 .DS_Store
 .vscode/*

@@ -3,6 +3,9 @@
   "private": true,
   "version": "1.0.0",
   "description": "芽记：本地优先的宝宝生长记录 PWA，支持多档案与 S3 兼容云备份。",
+  "engines": {
+    "node": ">=20"
+  },
   "type": "module",
   "scripts": {
     "dev": "vite --host 127.0.0.1 --port 5173",

@@ -1,7 +1,7 @@
 import sys, os, json
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from shots import *
-BASE='http://127.0.0.1:4173/'
+BASE=sys.argv[1] if len(sys.argv)>1 else 'http://127.0.0.1:4173/'
 with sync_playwright() as p:
     b=p.chromium.launch(executable_path=CHROME,headless=True)
     ctx=b.new_context(viewport={'width':390,'height':844},device_scale_factor=2,locale='zh-CN')

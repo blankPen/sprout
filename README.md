@@ -45,6 +45,37 @@ npm run preview    # 预览 dist → http://127.0.0.1:4173
 node scripts/make-icons.mjs   # 重新生成 PWA 图标（public/icons）
 ```
 
+## 部署到 Cloudflare Pages
+
+仓库里已经放好 Pages 需要的配置，纯静态站点，不需要 Functions 或任何服务端。
+
+| 配置项 | 值 |
+| --- | --- |
+| 构建命令（Build command） | `npm run build` |
+| 构建输出目录（Build output directory） | `dist` |
+| 根目录（Root directory） | `/`（仓库根，留空即可） |
+| 框架预设（Framework preset） | None（或 Vite，结果一样） |
+| 生产分支（Production branch） | `main` |
+| Node 版本 | 根目录 `.node-version` 固定为 `22`（Pages 当前默认也是 22.x）；也可以在项目设置里加环境变量 `NODE_VERSION=22` |
+
+**两种发布方式**
+
+- **Git 集成（推荐）**：Cloudflare Dashboard → Workers & Pages → Create → Pages → Connect to Git → 选 `blankPen/sprout`，按上表填写后 Save and Deploy。之后每次 push 到 `main` 自动构建并发布；其他分支和 PR 会生成独立的预览地址。
+- **命令行直传**：`npm run build && npx wrangler pages deploy dist --project-name <你的项目名> --branch main`（首次会要求登录 Cloudflare 并创建项目）。
+
+**仓库里已有的 Pages 配置**
+
+- `public/_redirects`（构建后位于 `dist/_redirects`）：`/* /index.html 200`。真实存在的静态文件照常返回，其他未知路径（旧书签、主屏幕快捷方式、深链）回落到 app shell。应用本身没有前端路由，这条只是兜底。
+- `public/_headers`（构建后位于 `dist/_headers`）：
+  - 全站安全头：`X-Content-Type-Options: nosniff`、`X-Frame-Options: DENY`、`Referrer-Policy: strict-origin-when-cross-origin`、`Permissions-Policy`（关闭摄像头 / 麦克风 / 定位 / 支付），以及一条 CSP：脚本、字体、Worker、manifest 只允许同源；样式允许 `'unsafe-inline'`（滑动跟手和页签指示条用 React 内联 style）；`connect-src` 放行 `https:`，这样浏览器可以直接连任意 S3 兼容 / 腾讯云 COS 端点。
+  - 缓存：`/assets/*`（带哈希的脚本、样式、字体）一年 `immutable`；`/sw.js`、`/workbox-*.js`、`/registerSW.js`、`/manifest.webmanifest`、`/index.html` 为 `no-cache`，保证新版本发布后 Service Worker 能及时拿到更新；`/icons/*` 缓存一天。
+- 这两个文件由 Pages 读取，不会作为普通资源对外提供。
+
+**部署后要做的两件事**
+
+- 打开 `https://<项目名>.pages.dev`（Pages 的默认域名由项目名决定，项目名全局唯一；`sprout` 若被占用就换一个，例如 `sprout-yaji`，或绑定自定义域名），确认能正常打开并「添加到主屏幕」。
+- 如果启用云备份，把新网址加进腾讯云 COS 的 CORS 来源（调试时可先填 `*`）。Pages 提供的是 HTTPS，属于安全上下文，浏览器端 WebCrypto 签名可以直接使用；本地 `http://localhost` 调试 S3 的例外在 Pages 上用不到。
+
 ## 数据基线：WS/T 423—2022
 
 - 唯一主基线是中华人民共和国卫生行业标准 **WS/T 423—2022《7 岁以下儿童生长标准》**（国家卫生健康委员会 2022-09-19 发布，2023-03-01 实施）。
@@ -147,6 +178,7 @@ src/
   data/wst423.json        官方数值（只读静态资源）
   styles/app.css          全部样式与设计令牌
 public/icons/             PWA 图标（脚本生成）
+public/_redirects|_headers  Cloudflare Pages 路由回退与响应头（构建时复制到 dist/）
 scripts/make-icons.mjs    图标生成
 qa/                       浏览器验收脚本（Playwright，驱动本机 Chrome）
 shots/                    验收截图（可删）
@@ -156,7 +188,8 @@ shots/                    验收截图（可删）
 
 - `npx vitest run`：5 个测试文件、56 个用例通过（standards 16、chart 4、storage 19、s3 8、cloud 9）：官方抽查值、月龄网格、插值、五档边界、男女差异、超范围、单调性、一位小数的百分位格式与百分比释义、七个官方锚点回算、图表横轴范围规则；多档案库往返、默认占位档案与键名、忽略无关旧键且不删除、清洗修复、档案新建/切换/删除保护、记录隔离、同日 upsert、编辑冲突、CSV、年龄换算；SigV4 复现 AWS 公开的 *GET Object* 测试向量签名、COS 虚拟主机地址与查询串规范化、分页列举、404/403/NoSuchBucket/网络错误映射、Path-style；配置校验（COS 必须带 APPID、前缀清洗）、密钥不进备份、备份文件校验与摘要重算、设备身份与元数据、`performBackup` 先快照后 latest 并按设备目录清理到 8 份、`listCloudBackups` 聚合多设备并跳过损坏文件。
 - `npx tsc -b --noEmit`：无类型错误。
-- `npm run build`：成功；产出 `dist/`、`manifest.webmanifest`、`sw.js`，预缓存 20 项（约 502 KiB）。
+- `npm run build`：成功；产出 `dist/`、`manifest.webmanifest`、`sw.js`、`registerSW.js`、`workbox-*.js`、`icons/`、`_redirects`、`_headers`，预缓存 20 项（约 501 KiB）。
+- Cloudflare Pages 本地模拟（`npx wrangler pages dev dist`）：`/` 与深链 `/some/deep/link` 均返回 app shell（200，`芽记 Sprout` 标题）；`/assets/*` 返回 `Cache-Control: public, max-age=31536000, immutable`，`/sw.js`、`/manifest.webmanifest` 返回 `no-cache`，CSP 与其余安全头生效。在该环境下重跑 `qa/flow_cloud.py`（67 项全过）、`qa/flow_record.py`（含 CSV 导出下载，控制台无报错）、`qa/flow_pwa.py`（Service Worker 激活并接管、清单与三个图标 200、断网刷新后主视图仍在、离线仍可保存记录）全部通过。
 - 浏览器验收（Playwright + 本机 Chrome，脚本在 `qa/`）：在 320 / 360 / 390 / 768 / 1280 宽度截图核对；通过真实 UI 走通「空表单报错 → 录入三项 → 同日再记变更新 → 换日期新增 → 软提醒仍可保存 → 非法值拦截 → 历史列表 → 编辑撞日期 → 删除确认 → 切换男童 → 导出 CSV」；验证图表悬停/键盘提示、数据表、头围超 3 岁只展示数值、键盘页签；生产预览下 Service Worker 激活，断网刷新可打开并继续记录。
 - 交互验收（`qa/flow_interact.py`，390×844 触屏上下文，CDP 派发真实 touch 事件 + 指针拖拽）：左滑身高→体重、右滑返回、快速轻扫切换、慢速短拖弹回、头围端左滑阻尼不回绕、竖直手势只滚动不切换、在图表上滑动切指标且不闪提示、轻点图表圆点仍出提示、点空白收起；页签指示条落到当前指标下方，切页时入场动画方向正确（`paneInNext` / `paneInPrev`）；抽屉打开后身高输入框自动聚焦，Enter 身高→体重→头围→保存，toast 进入/退场（`toastOut`）正常移除；× / Esc / 遮罩 / 下拉手柄四种关闭路径与下拉跟手、遮罩变淡、轻拉弹回、上拉阻尼均通过；设置抽屉同样可关闭；`prefers-reduced-motion: reduce` 下关闭与下拉关闭均立即生效；320 宽度无横向溢出、抽屉不超出视口；控制台无报错。
 - 多档案与云备份验收（`qa/flow_cloud.py`，67 项全过，dev 与生产预览各跑一遍；无真实 COS 密钥，用 Playwright `page.route` 拦截 `https://*.myqcloud.com/**` 模拟一个会校验 `Authorization: AWS4-HMAC-SHA256` 头的 S3 兼容端点，并模拟 AccessDenied 403 与网络中断）：
