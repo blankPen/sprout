@@ -56,10 +56,10 @@ with sync_playwright() as p:
     # --- scroll to settings export
     pg.wait_for_timeout(2500)
     pg.click('.avatar-btn'); pg.wait_for_timeout(500)
-    pg.locator('.export-btn').scroll_into_view_if_needed(); pg.wait_for_timeout(300)
+    pg.locator('dialog[open] .export-btn:not(.json-btn)').first.scroll_into_view_if_needed(); pg.wait_for_timeout(300)
     shot(pg,'sheet-settings-export.png')
     with pg.expect_download() as dl:
-        pg.click('.export-btn')
+        pg.click('dialog[open] .export-btn:not(.json-btn) >> nth=0')
     d=dl.value
     path=os.path.join(SHOTS,'export-check.csv'); d.save_as(path)
     raw=open(path,'rb').read()

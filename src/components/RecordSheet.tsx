@@ -2,9 +2,11 @@ import { useState } from 'react';
 import type { FormEvent } from 'react';
 import { METRICS, METRIC_META } from '../lib/standards';
 import type { Metric } from '../lib/standards';
-import { formatDateCN, weekdayCN } from '../lib/age';
+import { formatDateCN, formatDateTimeCN, weekdayCN } from '../lib/age';
 import { findRecordByDate } from '../lib/storage';
 import type { GrowthRecord, GrowthState, RecordDraft } from '../lib/storage';
+import type { HistoryEntry } from '../lib/sync';
+import { formatValue } from '../lib/format';
 import { Sheet } from './Sheet';
 
 export interface SaveResult {
@@ -22,6 +24,12 @@ interface Props {
   onClose: () => void;
   onSave: (draft: RecordDraft) => SaveResult;
   onDelete: (id: string) => void;
+  /** Family sync only: previous server-archived versions of this record. */
+  history?: {
+    load: () => Promise<HistoryEntry[]>;
+    deviceLabel: (deviceId: string) => string;
+    onRestore: (entry: HistoryEntry) => SaveResult;
+  };
 }
 
 type FieldKey = Metric;
@@ -48,7 +56,22 @@ function parseValue(s: string): number | undefined {
   return Number.isFinite(n) ? n : NaN;
 }
 
-export function RecordSheet({ state, today, recordId, initialDate, onClose, onSave, onDelete }: Props) {
+function historyValues(entry: HistoryEntry): { date?: string; height?: number; weight?: number; head?: number } {
+  const p = entry.plaintext as { record?: { date?: string; height?: number; weight?: number; head?: number } } | null;
+  return p?.record ?? {};
+}
+
+function historySummary(entry: HistoryEntry): string {
+  const r = historyValues(entry);
+  const parts: string[] = [];
+  if (typeof r.height === 'number') parts.push(`身高 ${formatValue(r.height)} cm`);
+  if (typeof r.weight === 'number') parts.push(`体重 ${formatValue(r.weight)} kg`);
+  if (typeof r.head === 'number') parts.push(`头围 ${formatValue(r.head)} cm`);
+  if (parts.length === 0) return entry.deleted || !entry.plaintext ? '没有可读的数值' : '空记录';
+  return parts.join(' · ');
+}
+
+export function RecordSheet({ state, today, recordId, initialDate, onClose, onSave, onDelete, history }: Props) {
   const explicit = recordId ? state.records.find((r) => r.id === recordId) : undefined;
   const initialExisting = explicit ?? (initialDate ? findRecordByDate(state, initialDate) : undefined);
   const initialSource: GrowthRecord | undefined = explicit ?? initialExisting;
@@ -63,6 +86,29 @@ export function RecordSheet({ state, today, recordId, initialDate, onClose, onSa
   const [attempted, setAttempted] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
   const [confirmingDelete, setConfirmingDelete] = useState(false);
+  const [historyOpen, setHistoryOpen] = useState(false);
+  const [historyLoading, setHistoryLoading] = useState(false);
+  const [historyEntries, setHistoryEntries] = useState<HistoryEntry[] | null>(null);
+  const [historyError, setHistoryError] = useState<string | null>(null);
+
+  async function toggleHistory() {
+    if (!history) return;
+    if (historyOpen) {
+      setHistoryOpen(false);
+      return;
+    }
+    setHistoryOpen(true);
+    setHistoryError(null);
+    if (historyEntries !== null) return;
+    setHistoryLoading(true);
+    try {
+      setHistoryEntries(await history.load());
+    } catch {
+      setHistoryError('历史版本暂时读不到，请联网后再试。');
+    } finally {
+      setHistoryLoading(false);
+    }
+  }
 
   const existingId = explicit?.id ?? autoId;
   const clash = explicit ? findRecordByDate(state, date, explicit.id) : undefined;
@@ -150,6 +196,68 @@ export function RecordSheet({ state, today, recordId, initialDate, onClose, onSa
           </h2>
           <p className="sheet__lede">{subtitle}</p>
         </header>
+
+        {explicit && history && (
+          <div className="record-history-wrap">
+            <button type="button" className="record-history-toggle" aria-expanded={historyOpen} onClick={() => void toggleHistory()}>
+              {historyOpen ? '收起历史版本' : '查看历史版本'}
+            </button>
+            {historyOpen && (
+              <div className="record-history" role="region" aria-label="历史版本">
+                {historyLoading && <p className="record-history__empty">正在读取历史版本…</p>}
+                {historyError && (
+                  <p className="form-note form-note--error" role="alert">
+                    {historyError}
+                  </p>
+                )}
+                {!historyLoading && historyEntries && historyEntries.length === 0 && (
+                  <p className="record-history__empty">还没有历史版本。这条记录每次被修改，或者在另一台设备上与家人改重时，旧版本都会保留在这里。</p>
+                )}
+                {historyEntries && historyEntries.length > 0 && (
+                  <ul className="record-history__list">
+                    {historyEntries.map((h, i) => {
+                      const r = historyValues(h);
+                      const reasonText = h.deleted ? '被删除的版本' : h.reason === 'stale' ? '同步冲突：较旧的版本' : '被较新的修改覆盖';
+                      const canRestore = !h.deleted && h.plaintext !== null;
+                      return (
+                        <li key={`${h.rev}-${h.archivedAt}-${i}`} className="record-history__item">
+                          <div className="record-history__main">
+                            <span className="record-history__when">{formatDateTimeCN(new Date(h.clientUpdatedAt).toISOString())}</span>
+                            <span className="record-history__values">
+                              {historySummary(h)}
+                              {r.date ? `（${formatDateCN(r.date)}）` : ''}
+                            </span>
+                            <span className="record-history__meta">
+                              {reasonText} · {history.deviceLabel(h.deviceId)}
+                            </span>
+                          </div>
+                          {canRestore ? (
+                            <button
+                              type="button"
+                              className="record-history__restore"
+                              onClick={() => {
+                                setHistoryError(null);
+                                const result = history.onRestore(h);
+                                if (!result.ok) setHistoryError(result.message ?? '恢复没有成功，请再试一次。');
+                              }}
+                            >
+                              恢复
+                            </button>
+                          ) : (
+                            <span className="record-history__restore is-disabled" aria-hidden="true">
+                              —
+                            </span>
+                          )}
+                        </li>
+                      );
+                    })}
+                  </ul>
+                )}
+                <p className="record-history__note">恢复会把这一版的内容存为新的修改，同步给家人；历史记录本身不会删除。</p>
+              </div>
+            )}
+          </div>
+        )}
 
         <form id="record-form" className="record-form" onSubmit={submit} noValidate>
           <div className="date-field">

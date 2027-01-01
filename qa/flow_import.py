@@ -62,7 +62,7 @@ with sync_playwright() as p:
     open_settings(pg)
     check('A2 settings offers 从 CSV 导入 next to 导出 CSV 备份',
           pg.locator('dialog[open] button:has-text("从 CSV 导入")').count() == 1 and pg.locator('dialog[open] button:has-text("导出 CSV 备份")').count() == 1)
-    pg.locator('dialog[open] .export-btn').last.scroll_into_view_if_needed()
+    pg.locator('dialog[open] .export-btn:not(.json-btn)').last.scroll_into_view_if_needed()
     shot(pg, 'import-settings-390.png')
 
     # Mixed file: one update of an existing day, two new days, three bad rows.

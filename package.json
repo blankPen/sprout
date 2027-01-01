@@ -2,17 +2,20 @@
   "name": "sprout",
   "private": true,
   "version": "1.0.0",
-  "description": "芽记：本地优先的宝宝生长记录 PWA，支持多档案与 S3 兼容云备份。",
+  "description": "芽记：本地优先的宝宝生长记录 PWA，支持多人家庭同步（端到端加密）、多档案与 JSON 备份。",
   "engines": {
     "node": ">=20"
   },
   "type": "module",
   "scripts": {
     "dev": "vite --host 127.0.0.1 --port 5173",
-    "build": "tsc -b && vite build",
+    "build": "tsc -b && vite build && node scripts/ci-provision.mjs",
     "preview": "vite preview --host 127.0.0.1 --port 4173",
     "test": "vitest run",
-    "typecheck": "tsc -b --noEmit"
+    "typecheck": "tsc -b --noEmit",
+    "deploy": "node scripts/ci-provision.mjs --force --deploy",
+    "db:migrate:local": "wrangler d1 migrations apply DB --local",
+    "worker:dev": "wrangler dev --port 8787"
   },
   "dependencies": {
     "@fontsource-variable/fraunces": "^5.2.5",

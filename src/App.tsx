@@ -11,18 +11,21 @@ import {
   addProfile,
   deleteProfile,
   deleteRecord,
-  loadLibrary,
   replaceProfile,
-  saveLibrary,
   saveRecord,
   switchProfile,
   updateBaby,
 } from './lib/storage';
 import type { GrowthLibrary, ProfileInput, RecordDraft } from './lib/storage';
-import type { CloudBackupEntry } from './lib/cloud';
 import type { Metric, Sex } from './lib/standards';
 import { APP_NAME } from './lib/brand';
-import { useCloudBackup } from './hooks/useCloudBackup';
+import { backupFilename, buildBackupFile } from './lib/backup';
+import type { BackupFile } from './lib/backup';
+import { loadDeviceInfo } from './lib/deviceInfo';
+import { cleanHistoryRecord, parseInviteLink } from './lib/sync';
+import type { HistoryEntry } from './lib/sync';
+import { getLibrary, saveLibrary } from './lib/repo';
+import { useFamilySync } from './hooks/useFamilySync';
 import { BrandMark } from './components/BrandMark';
 import { GrowthIcon, LedgerIcon, PlusIcon, CheckIcon, ChevronDownIcon } from './components/Icons';
 import { HomeView } from './components/HomeView';
@@ -32,7 +35,7 @@ import type { SaveResult } from './components/RecordSheet';
 import { SettingsSheet } from './components/SettingsSheet';
 import type { ImportResult } from './components/SettingsSheet';
 import { ProfileSheet } from './components/ProfileSheet';
-import { CloudSheet } from './components/CloudSheet';
+import { SyncSheet } from './components/SyncSheet';
 
 type Tab = 'home' | 'history';
 
@@ -56,29 +59,49 @@ function haptic(): void {
 }
 
 export default function App() {
-  const [library, setLibrary] = useState<GrowthLibrary>(() => loadLibrary());
+  const [library, setLibrary] = useState<GrowthLibrary>(() => getLibrary());
   const [tab, setTab] = useState<Tab>('home');
   const [metric, setMetric] = useState<Metric>('height');
   const [freshKey, setFreshKey] = useState(0);
   const [recordSheet, setRecordSheet] = useState<RecordSheetRequest | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [profilesOpen, setProfilesOpen] = useState(false);
-  const [cloudOpen, setCloudOpen] = useState(false);
+  const [syncOpen, setSyncOpen] = useState(false);
+  const [inviteLink, setInviteLink] = useState<string | null>(null);
   const [toast, setToast] = useState<Toast | null>(null);
   const toastTimer = useRef<number | null>(null);
   const toastExitTimer = useRef<number | null>(null);
   const today = todayISO();
-  const cloud = useCloudBackup(library);
-  const state = activeProfile(library);
-  const { baby } = state;
+  const replaceLibrary = useCallback((lib: GrowthLibrary) => {
+    setLibrary(lib);
+    setFreshKey((k) => k + 1);
+  }, []);
+  const family = useFamilySync(library, replaceLibrary);
+  const state = library.profiles.length > 0 ? activeProfile(library) : null;
+  const baby = state?.baby;
 
   useEffect(() => {
-    document.title = `${baby.name}的成长记录 · ${APP_NAME}`;
-  }, [baby.name]);
+    if (baby) document.title = `${baby.name}的成长记录 · ${APP_NAME}`;
+  }, [baby]);
 
   useEffect(() => {
     window.scrollTo(0, 0);
   }, [tab]);
+
+  // An invite link opens the join sheet once; the hash is removed afterwards so
+  // the secret family key does not linger in the address bar or history.
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    if (window.location.hash && parseInviteLink(window.location.href)) {
+      setInviteLink(window.location.href);
+      setSyncOpen(true);
+      try {
+        window.history.replaceState(null, '', window.location.pathname + window.location.search);
+      } catch {
+        /* ignore */
+      }
+    }
+  }, []);
 
   useEffect(
     () => () => {
@@ -98,10 +121,42 @@ export default function App() {
     }, 2800);
   }, []);
 
+  const syncLine = (() => {
+    if (family.activeSpace === 'local') return '未开启：只保存在本机；可以创建家庭或加入';
+    const name = family.familyName ?? '家庭';
+    if (family.phase === 'syncing') return '正在同步…';
+    if (family.phase === 'revoked') return `${name} · 这台设备已被移出家庭`;
+    if (family.phase === 'offline') return `${name} · 离线中，联网后自动同步`;
+    if (family.phase === 'error') return family.error ?? `${name} · 同步遇到问题，点开查看`;
+    if (family.pendingCount > 0) return `${name} · 有 ${family.pendingCount} 条改动等待同步`;
+    if (family.lastSyncAt) return `${name} · 已同步 ${formatDateTimeCN(new Date(family.lastSyncAt).toISOString())}`;
+    return `${name} · 已连接`;
+  })();
+
+  if (!state || !baby) {
+    return (
+      <div className="app">
+        <div className="app-frame">
+          <main className="sync-boot" aria-live="polite">
+            <BrandMark size={48} />
+            <p className="sync-boot__title">{family.phase === 'error' || family.phase === 'revoked' ? '家庭数据暂时没能拉取' : '正在同步家庭数据…'}</p>
+            <p className="sync-boot__text">{family.error ?? '加入家庭后，第一次会把家人的宝宝档案加密同步到这台设备。'}</p>
+            <button type="button" className="btn btn--outline" onClick={() => void family.syncNow()} disabled={family.phase === 'syncing'}>
+              重新同步
+            </button>
+            <button type="button" className="btn btn--ghost" onClick={() => void family.switchSpace('local')}>
+              先回到本机档案
+            </button>
+          </main>
+        </div>
+      </div>
+    );
+  }
+
   function handleSave(draft: RecordDraft): SaveResult {
     try {
       const nowIso = new Date().toISOString();
-      const result = saveRecord(state, draft, nowIso);
+      const result = saveRecord(state!, draft, nowIso);
       const nextLibrary = replaceProfile(library, result.state, nowIso);
       if (!saveLibrary(nextLibrary)) {
         return { ok: false, message: '没能写入本机存储，请检查浏览器是否禁用了网站数据或空间已满。' };
@@ -127,7 +182,7 @@ export default function App() {
 
   function handleDelete(id: string): void {
     const nowIso = new Date().toISOString();
-    const nextState = deleteRecord(state, id);
+    const nextState = deleteRecord(state!, id);
     const nextLibrary = replaceProfile(library, nextState, nowIso);
     if (!saveLibrary(nextLibrary)) {
       showToast('删除没有写入本机存储，请再试一次');
@@ -143,7 +198,7 @@ export default function App() {
   function handleSaveBaby(patch: { name: string; gender: Sex; birthDate: string }): SaveResult {
     try {
       const nowIso = new Date().toISOString();
-      const nextState = updateBaby(state, patch);
+      const nextState = updateBaby(state!, patch);
       const nextLibrary = replaceProfile(library, nextState, nowIso);
       if (!saveLibrary(nextLibrary)) return { ok: false, message: '没能写入本机存储，请检查浏览器是否禁用了网站数据。' };
       setLibrary(nextLibrary);
@@ -216,31 +271,47 @@ export default function App() {
     }
   }
 
-  function handleRestore(entry: CloudBackupEntry): SaveResult {
-    if (!saveLibrary(entry.library)) {
+  function handleExport(): void {
+    if (state!.records.length === 0) return;
+    downloadCsv(state!, today);
+    showToast('已导出 CSV 备份');
+  }
+
+  function handleExportJson(): void {
+    const now = new Date();
+    const file = buildBackupFile(library, loadDeviceInfo(), now);
+    const blob = new Blob([JSON.stringify(file, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = backupFilename(now);
+    a.rel = 'noopener';
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    window.setTimeout(() => URL.revokeObjectURL(url), 1500);
+    showToast(`已导出 JSON 备份：${file.summary.profileCount} 个档案、${file.summary.recordCount} 条记录`);
+  }
+
+  function handleRestoreBackup(file: BackupFile): SaveResult {
+    if (!saveLibrary(file.library)) {
       return { ok: false, message: '没能写入本机存储，请检查浏览器是否禁用了网站数据或空间已满。' };
     }
-    setLibrary(entry.library);
-    cloud.markRestored({ exportedAt: entry.exportedAt, library: entry.library });
-    setCloudOpen(false);
+    setLibrary(file.library);
+    setSettingsOpen(false);
+    setRecordSheet(null);
     setTab('home');
     setFreshKey((k) => k + 1);
     window.scrollTo(0, 0);
-    showToast(`已从云端恢复：${entry.profileCount} 个档案、${entry.recordCount} 条记录`);
+    showToast(`已从 JSON 备份恢复：${file.summary.profileCount} 个档案、${file.summary.recordCount} 条记录`);
     haptic();
     return { ok: true };
-  }
-
-  function handleExport(): void {
-    if (state.records.length === 0) return;
-    downloadCsv(state, today);
-    showToast('已导出 CSV 备份');
   }
 
   function handleImportCsv(rows: CsvRow[]): ImportResult {
     try {
       const nowIso = new Date().toISOString();
-      const outcome = applyCsvRows(state, rows, nowIso);
+      const outcome = applyCsvRows(state!, rows, nowIso);
       if (outcome.created === 0 && outcome.updated === 0) {
         return { ok: true, created: 0, updated: 0, unchanged: outcome.unchanged };
       }
@@ -261,14 +332,27 @@ export default function App() {
     }
   }
 
-  let cloudLine: string;
-  if (!cloud.config) cloudLine = '未配置：把档案备份到腾讯云 COS 等对象存储';
-  else if (cloud.phase === 'backing-up') cloudLine = '正在备份到云端…';
-  else if (cloud.phase === 'error') cloudLine = '上次备份没有完成，点开查看';
-  else if (cloud.dirty) cloudLine = cloud.config.autoBackup ? '有改动，稍后自动备份' : '有改动尚未备份';
-  else if (cloud.meta.lastBackedUpAt) {
-    cloudLine = `${cloud.config.autoBackup ? '自动备份已开启' : '已备份'} · 最近 ${formatDateTimeCN(cloud.meta.lastBackedUpAt)}`;
-  } else cloudLine = cloud.config.autoBackup ? '自动备份已开启' : '已配置';
+  function handleRestoreHistory(entry: HistoryEntry): SaveResult {
+    const cleaned = cleanHistoryRecord(entry.plaintext);
+    if (!cleaned) return { ok: false, message: '这一版没有可读的数值，无法恢复。' };
+    if (cleaned.profileId !== state!.baby.id) return { ok: false, message: '这一版属于另一个宝宝档案，无法恢复到当前档案。' };
+    const rec = cleaned.record;
+    const draft: RecordDraft = { date: rec.date };
+    if (state!.records.some((r) => r.id === rec.id)) draft.id = rec.id;
+    if (rec.height !== undefined) draft.height = rec.height;
+    if (rec.weight !== undefined) draft.weight = rec.weight;
+    if (rec.head !== undefined) draft.head = rec.head;
+    return handleSave(draft);
+  }
+
+  const recordHistory =
+    family.activeSpace !== 'local' && recordSheet?.recordId
+      ? {
+          load: () => family.history(recordSheet.recordId as string),
+          deviceLabel: (id: string) => (id === family.session?.deviceId ? '本机' : (family.deviceNames[id] ?? '另一台设备')),
+          onRestore: handleRestoreHistory,
+        }
+      : undefined;
 
   return (
     <div className="app">
@@ -293,6 +377,7 @@ export default function App() {
               <span className="brand__sub">
                 {baby.gender === 'girls' ? '女宝宝' : '男宝宝'}，{formatAge(baby.birthDate, today)}
                 {library.profiles.length > 1 ? ` · ${library.profiles.length} 个档案` : ''}
+                {family.activeSpace !== 'local' && family.familyName ? ` · ${family.familyName}` : ''}
               </span>
             </span>
           </button>
@@ -350,6 +435,7 @@ export default function App() {
           onClose={() => setRecordSheet(null)}
           onSave={handleSave}
           onDelete={handleDelete}
+          history={recordHistory}
         />
       )}
 
@@ -357,7 +443,7 @@ export default function App() {
         <ProfileSheet
           library={library}
           today={today}
-          cloudSummary={cloudLine}
+          syncSummary={syncLine}
           onClose={() => setProfilesOpen(false)}
           onSwitch={handleSwitchProfile}
           onCreate={handleAddProfile}
@@ -365,9 +451,9 @@ export default function App() {
             setProfilesOpen(false);
             setSettingsOpen(true);
           }}
-          onOpenCloud={() => {
+          onOpenSync={() => {
             setProfilesOpen(false);
-            setCloudOpen(true);
+            setSyncOpen(true);
           }}
         />
       )}
@@ -377,20 +463,32 @@ export default function App() {
           state={state}
           today={today}
           profileCount={library.profiles.length}
-          cloudSummary={cloudLine}
+          syncSummary={syncLine}
           onClose={() => setSettingsOpen(false)}
           onSaveBaby={handleSaveBaby}
           onDeleteProfile={handleDeleteProfile}
-          onOpenCloud={() => {
+          onOpenSync={() => {
             setSettingsOpen(false);
-            setCloudOpen(true);
+            setSyncOpen(true);
           }}
           onExport={handleExport}
           onImport={handleImportCsv}
+          onExportJson={handleExportJson}
+          onRestoreBackup={handleRestoreBackup}
         />
       )}
 
-      {cloudOpen && <CloudSheet api={cloud} library={library} onClose={() => setCloudOpen(false)} onRestore={handleRestore} />}
+      {syncOpen && (
+        <SyncSheet
+          api={family}
+          initialInvite={inviteLink}
+          onClose={() => {
+            setSyncOpen(false);
+            setInviteLink(null);
+          }}
+          onNotify={showToast}
+        />
+      )}
 
       {toast && (
         <div className={`toast${toast.leaving ? ' is-leaving' : ''}`} role="status" aria-live="polite" key={toast.id}>

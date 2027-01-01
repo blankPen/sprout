@@ -1,7 +1,7 @@
 import { useRef, useState } from 'react';
 import type { ChangeEvent, FormEvent } from 'react';
 import type { Sex } from '../lib/standards';
-import { formatAge } from '../lib/age';
+import { formatAge, formatDateTimeCN } from '../lib/age';
 import { coverage } from '../lib/standards';
 import type { GrowthState } from '../lib/storage';
 import {
@@ -12,6 +12,8 @@ import {
   parseGrowthCsv,
 } from '../lib/csvImport';
 import type { CsvProblem, CsvRow } from '../lib/csvImport';
+import { MAX_BACKUP_BYTES, parseBackupFile } from '../lib/backup';
+import type { BackupFile } from '../lib/backup';
 import type { SaveResult } from './RecordSheet';
 import { Sheet } from './Sheet';
 import { BabyFields } from './BabyFields';
@@ -45,13 +47,19 @@ interface Props {
   state: GrowthState;
   today: string;
   profileCount: number;
-  cloudSummary: string;
+  syncSummary: string;
   onClose: () => void;
   onSaveBaby: (patch: { name: string; gender: Sex; birthDate: string }) => SaveResult;
   onDeleteProfile: () => SaveResult;
-  onOpenCloud: () => void;
+  onOpenSync: () => void;
   onExport: () => void;
   onImport: (rows: CsvRow[]) => ImportResult;
+  onExportJson: () => void;
+  onRestoreBackup: (file: BackupFile) => SaveResult;
+}
+
+function librarySummary(profileCount: number, currentRecords: number): string {
+  return profileCount > 1 ? `${profileCount} 个宝宝档案与记录（当前宝宝 ${currentRecords} 条）` : `当前宝宝的 ${currentRecords} 条记录`;
 }
 
 function countText(created: number, updated: number, unchanged: number): string {
@@ -66,13 +74,15 @@ export function SettingsSheet({
   state,
   today,
   profileCount,
-  cloudSummary,
+  syncSummary,
   onClose,
   onSaveBaby,
   onDeleteProfile,
-  onOpenCloud,
+  onOpenSync,
   onExport,
   onImport,
+  onExportJson,
+  onRestoreBackup,
 }: Props) {
   const { baby, records } = state;
   const [name, setName] = useState(baby.name);
@@ -83,6 +93,46 @@ export function SettingsSheet({
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [importView, setImportView] = useState<ImportView | null>(null);
   const [importError, setImportError] = useState<string | null>(null);
+  const jsonInputRef = useRef<HTMLInputElement>(null);
+  const [jsonPreview, setJsonPreview] = useState<{ fileName: string; file: BackupFile } | null>(null);
+  const [jsonError, setJsonError] = useState<string | null>(null);
+
+  async function handleJsonFile(e: ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    setJsonError(null);
+    setJsonPreview(null);
+    if (file.size === 0) {
+      setJsonError('这个文件是空的，没有内容可以恢复。');
+      return;
+    }
+    if (file.size > MAX_BACKUP_BYTES) {
+      setJsonError('文件太大了（超过 8 MB），请确认选的是芽记导出的 JSON 备份。');
+      return;
+    }
+    try {
+      const parsed = parseBackupFile(await file.text());
+      if (!parsed) {
+        setJsonError('这个文件不是芽记的 JSON 备份，或者内容已经损坏。');
+        return;
+      }
+      setJsonPreview({ fileName: file.name, file: parsed });
+    } catch {
+      setJsonError('这个文件没能读出来，请确认它是 JSON 备份文件后再试。');
+    }
+  }
+
+  function confirmJsonRestore() {
+    if (!jsonPreview) return;
+    const result = onRestoreBackup(jsonPreview.file);
+    if (!result.ok) {
+      setJsonError(result.message ?? '恢复没有成功，请再试一次。');
+      return;
+    }
+    setJsonError(null);
+    setJsonPreview(null);
+  }
 
   async function handleImportFile(e: ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
@@ -212,7 +262,7 @@ export function SettingsSheet({
                   删除 {baby.name} 的档案和 {records.length} 条记录？
                 </p>
                 <p id="profile-delete-desc" className="delete-confirm__desc">
-                  删掉就找不回来了；云端已有的备份不会自动删除。
+                  删掉就找不回来了；{syncSummary.startsWith('本机') ? '当前档案没有开启家庭同步。' : '如果在家庭里，家人的设备也会同步这次删除，云端旧版本仍保留在历史里。'}
                 </p>
                 <div className="delete-confirm__actions">
                   <button type="button" className="btn btn--ghost" onClick={() => setConfirmingDelete(false)} autoFocus>
@@ -275,21 +325,21 @@ export function SettingsSheet({
             数据与备份
           </h3>
           <p>
-            记录先保存在这台设备的浏览器里，离线也能记；开启云备份后，每次改动会自动上传一份到你的对象存储（腾讯云 COS / S3 兼容）。换手机时填同一组配置，就能从云端恢复全部档案。
+            记录先保存在这台设备的浏览器（IndexedDB）里，离线也能记。创建一个家庭并邀请家人加入后，每次改动都会先在本机加密再增量同步给家人的设备；服务器只保存密文，看不到内容。换手机时用邀请链接加入，就能把全部档案同步过来。
           </p>
           <button
             type="button"
             className="cloud-entry"
             onClick={() => {
-              onOpenCloud();
+              onOpenSync();
             }}
           >
             <span className="cloud-entry__icon" aria-hidden="true">
               <CloudIcon size={22} />
             </span>
             <span className="cloud-entry__text">
-              <strong>云备份与恢复</strong>
-              <small>{cloudSummary}</small>
+              <strong>家庭同步</strong>
+              <small>{syncSummary}</small>
             </span>
             <ChevronRightIcon size={18} className="cloud-entry__chevron" />
           </button>
@@ -384,6 +434,62 @@ export function SettingsSheet({
               </div>
             </div>
           )}
+
+          <div className="backup-json">
+            <h4 className="backup-json__title">手动 JSON 备份</h4>
+            <p className="about-block__small">
+              导出一个完整的明文备份文件（这台设备空间里的全部 {librarySummary(profileCount, state.records.length)}，以及其他档案），适合自己存到网盘或 U 盘。文件不包含家庭密钥，也不会上传到任何服务器。
+            </p>
+            <input
+              ref={jsonInputRef}
+              type="file"
+              accept=".json,application/json"
+              className="sr-only"
+              tabIndex={-1}
+              aria-hidden="true"
+              onChange={handleJsonFile}
+            />
+            <button type="button" className="btn btn--outline export-btn json-btn" onClick={onExportJson}>
+              <DownloadIcon size={19} />
+              导出 JSON 备份（全部档案）
+            </button>
+            <button
+              type="button"
+              className="btn btn--outline export-btn json-btn"
+              onClick={() => {
+                setJsonError(null);
+                setJsonPreview(null);
+                jsonInputRef.current?.click();
+              }}
+            >
+              <UploadIcon size={19} />
+              从 JSON 备份恢复
+            </button>
+            {jsonError && (
+              <p className="form-note form-note--error" role="alert">
+                {jsonError}
+              </p>
+            )}
+            {jsonPreview && (
+              <div className="import-panel" role="status" aria-live="polite">
+                <p className="import-panel__title">
+                  用《{jsonPreview.fileName}》恢复 {jsonPreview.file.summary.profileCount} 个档案、{jsonPreview.file.summary.recordCount} 条记录？
+                </p>
+                <p className="import-panel__desc">
+                  备份导出于 {formatDateTimeCN(jsonPreview.file.exportedAt)}（来自 {jsonPreview.file.device.name}）。确认后会覆盖当前这份档案空间里的全部宝宝与记录
+                  {syncSummary.startsWith('未开启') ? '。' : '，并作为新的修改同步给家人。'}
+                </p>
+                <div className="import-panel__actions">
+                  <button type="button" className="btn btn--ghost" onClick={() => setJsonPreview(null)} autoFocus>
+                    取消
+                  </button>
+                  <button type="button" className="btn btn--primary" onClick={confirmJsonRestore}>
+                    确认恢复
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
 
           <p className="about-block__small">
             想让它像 App 一样常驻桌面？在浏览器分享菜单里选「添加到主屏幕」，以后点图标就能直接打开，断网也能用。

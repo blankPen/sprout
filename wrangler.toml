@@ -1,11 +1,29 @@
-# Cloudflare Workers Static Assets deployment (Workers Builds).
-# The app is a pure static PWA: the Worker has no script, wrangler only
-# uploads ./dist and lets Cloudflare serve it. Build first: npm run build.
+# Sprout: static PWA + zero-knowledge sync API in one Worker (Workers Builds).
+#
+# The Worker script lives in worker/index.ts and answers /api/*; every other
+# path is served straight from ./dist by Cloudflare's Assets binding (so it
+# does not count against the Worker request quota).
+#
+# database_id below is a placeholder. Workers Builds runs scripts/ci-provision.mjs
+# as the last step of `npm run build`: on CI it looks up (or creates) the D1
+# database named sprout-sync, writes its real id into this file in the build
+# workspace, applies migrations/0001_init.sql remotely, and the deploy step
+# that follows (`wrangler deploy`) picks everything up automatically.
 name = "sprout"
+main = "worker/index.ts"
 compatibility_date = "2026-12-01"
 
 [assets]
 directory = "./dist"
+binding = "ASSETS"
 # Unknown paths (deep links, stale bookmarks, an installed PWA resuming an old
 # URL) fall back to the app shell instead of 404. Real files still win.
 not_found_handling = "single-page-application"
+# Only /api/* goes through the Worker script.
+run_worker_first = ["/api/*"]
+
+[[d1_databases]]
+binding = "DB"
+database_name = "sprout-sync"
+database_id = "00000000-0000-0000-0000-000000000000"
+migrations_dir = "migrations"

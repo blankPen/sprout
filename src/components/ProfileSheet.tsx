@@ -11,16 +11,16 @@ import { ChevronRightIcon, CloudIcon, PlusIcon } from './Icons';
 interface Props {
   library: GrowthLibrary;
   today: string;
-  cloudSummary: string;
+  syncSummary: string;
   onClose: () => void;
   onSwitch: (id: string) => void;
   onCreate: (input: ProfileInput) => SaveResult;
   onEditCurrent: () => void;
-  onOpenCloud: () => void;
+  onOpenSync: () => void;
 }
 
 /** Quick profile switcher and creator, opened from the baby's name in the top bar. */
-export function ProfileSheet({ library, today, cloudSummary, onClose, onSwitch, onCreate, onEditCurrent, onOpenCloud }: Props) {
+export function ProfileSheet({ library, today, syncSummary, onClose, onSwitch, onCreate, onEditCurrent, onOpenSync }: Props) {
   const [mode, setMode] = useState<'list' | 'create'>('list');
   const [name, setName] = useState('');
   const [gender, setGender] = useState<Sex>('girls');
@@ -155,15 +155,15 @@ export function ProfileSheet({ library, today, cloudSummary, onClose, onSwitch, 
           type="button"
           className="cloud-entry"
           onClick={() => {
-            onOpenCloud();
+            onOpenSync();
           }}
         >
           <span className="cloud-entry__icon" aria-hidden="true">
             <CloudIcon size={22} />
           </span>
           <span className="cloud-entry__text">
-            <strong>云备份</strong>
-            <small>{cloudSummary}</small>
+            <strong>家庭同步</strong>
+            <small>{syncSummary}</small>
           </span>
           <ChevronRightIcon size={18} className="cloud-entry__chevron" />
         </button>

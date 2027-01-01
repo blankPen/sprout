@@ -35,9 +35,26 @@ def new_page(b, w=390, h=844):
     pg.errs=errs
     return ctx, pg
 def seed(pg, st):
+    # The app keeps its spaces in IndexedDB and mirrors the active library to
+    # localStorage; wipe both so every run starts from the requested state.
     pg.goto(BASE, wait_until='networkidle')
-    if st is None: pg.evaluate("localStorage.clear()")
-    else: pg.evaluate("s=>localStorage.setItem('sprout.growth.v2', JSON.stringify(s))", st)
+    pg.evaluate("""async (s) => {
+      try { localStorage.clear(); } catch (e) {}
+      try {
+        const db = await new Promise((res, rej) => {
+          const r = indexedDB.open('sprout');
+          r.onupgradeneeded = () => { if (!r.result.objectStoreNames.contains('kv')) r.result.createObjectStore('kv'); };
+          r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error);
+        });
+        await new Promise((res) => {
+          const tx = db.transaction('kv', 'readwrite');
+          tx.objectStore('kv').clear();
+          tx.oncomplete = tx.onerror = tx.onabort = () => res();
+        });
+        db.close();
+      } catch (e) {}
+      if (s) localStorage.setItem('sprout.growth.v2', JSON.stringify(s));
+    }""", st)
     pg.reload(wait_until='networkidle'); pg.wait_for_timeout(1700)
 def shot(pg,name,full=False):
     pg.screenshot(path=os.path.join(SHOTS,name),full_page=full); print('shot',name)

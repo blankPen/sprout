@@ -3,21 +3,22 @@
 一个安静、克制的宝宝生长记录 PWA：把身高、体重、头围记下来，并在权威同龄参考曲线上看见孩子的位置。名字取「新芽慢慢长，每次长高一点点都记下来」；中文名 **芽记**，英文名 **Sprout**。
 界面是「暖纸手账 × 儿保生长档案」——骨白纸底、墨绿主色、只用一种珊瑚橙标记**孩子自己的测量**。
 
-> **本地优先**：记录总是先写进这台设备的浏览器（`localStorage`），支持多个宝宝档案；可选用**腾讯云 COS**（S3 兼容、SigV4 签名）或任意 S3 兼容对象存储做**自动云备份与换机恢复**。没有账号体系，没有内置任何历史数据，密钥只留在本机浏览器里。
+> **本地优先**：记录总是先写进这台设备的浏览器（IndexedDB），支持多个宝宝档案，离线照常记。可选开启**家庭同步**：创建一个家庭并邀请家人，把同一份档案用**端到端加密**增量同步到多台设备（静态 PWA + Cloudflare Worker + D1，云端只存密文）；随时可以导出 / 恢复**手动 JSON 备份**。没有账号体系，没有内置任何历史数据。
 
 ## 功能
 
 - **成长（主视图）**：三个指标页签（身高 / 体重 / 头围），带一条会滑动的珊瑚色指示条；**在内容区左右滑动即可切换指标**（左滑看下一项、右滑回上一项；跟手拖动、两端有阻尼不回绕、松手按距离或轻扫速度决定切换还是弹回，竖直滑动仍交给页面原生滚动；在曲线图上起手的滑动留给曲线选点，不会切换指标）。大号实测数值 + 印章式精细百分位（细化到 0.1，如 `58.6`）+ 一句话位置判断（偏高 / 中等偏上 / 中等 / 中等偏下 / 偏低）+ 0–100% 细分百分位尺（每 5% 一格刻度、每 10% 标数字，读数气泡跟着标记走）+ 白话释义（如「比约 58.6% 的同龄女童高，比中位身高高 0.9 cm」）；下方是官方 7 条百分位线（P3 / P10 / P25 / P50 / P75 / P90 / P97）与实测折线。**曲线横轴只画到该指标最近一次记录之后 1–2 岁**（落在下一个整岁刻度上），不会把整张标准表全铺出来；某一项还没有记录时，只显示 0–2 岁的预览。**手机端把主页压成一屏**：宽度 ≤ 520px 时顶栏、指标页签、现状卡与曲线卡切换为紧凑排版，曲线改用更扁的 viewBox（`src/components/GrowthChart.tsx`），整个主页——最新数值、百分位印章与刻度尺、曲线与图例、简短脚注、标准数据来源说明和「查看数据表」——默认一屏完整显示、不用下滑；只有点开「查看数据表」才需要滚动（在 390×844、393×873、360×800、412×915 等常见手机尺寸上验证；极矮的 320×688 等旧机型才需要少量滚动，底部预留了与悬浮导航栏等高的留白，滚到底时来源说明不会被挡住）。桌面宽度仍使用原来的宽松排版与完整脚注。曲线下方的说明写明数据来源：中华人民共和国卫生行业标准 **WS/T 423—2022《7 岁以下儿童生长标准》**（国家卫生健康委员会发布）。**图表支持全屏**：点曲线卡右上角的全屏按钮，或直接**双击 / 双击轻点图表**（鼠标双击、手指连续轻点两下均可，触屏检测门槛 340 ms / 28 px）即可进入全屏；再次双击、按 Esc、点右上角「退出全屏」都能退出。全屏用页内固定覆盖层实现（不依赖 iOS Safari 不支持的 Fullscreen API，手机、平板、桌面与已安装的 PWA 表现一致），曲线随屏幕宽高重新计算 viewBox 铺满可用区域，大字、粗线保持清晰；选中点、参考线和提示气泡在进出全屏时保留，全屏里仍可左右滑动逐点查看；会锁定背后页面滚动并在退出时恢复原滚动位置，焦点移入覆盖层、Tab 只在覆盖层内循环、退出后回到全屏按钮；空记录时的 0–2 岁预览也可以全屏。
 - **记一笔**：底部中央按钮，弹出底部抽屉，一天一条记录（同一天再记 = 更新）。只填量了的项目即可，打开时光标已在身高输入框；**按回车依次跳到体重、头围，最后一项再按回车即保存**；小数输入做了清洗（逗号可当小数点、最多两位小数）；同一天已存在或编辑撞日期时会明确提示；明显不合理的数值只做软提醒，仍可保存。输入日期可回填当天已有记录。抽屉可**按住顶部手柄下拉关闭**（拉过阈值或快速下甩即滑出，轻拉会弹回；遮罩随下拉变淡），点 ×、按 Esc、点遮罩都会先播完下滑退场再关闭；关闭按钮固定在抽屉右上角，滚动内容时不会跟着滚走。
-- **记录（历史列表）**：按年份分组，每天一条，三项指标一览；每项数值下方标出相对上一次同项测量的增减（`较上次 +4`、`较上次 −0.5`、`较上次 ±0`，增加用暖珊瑚色，减少用墨色，持平用灰色；第一次记录标「首次记录」，该项当天没量则显示 `—` 不显示增减；「上一次」取更早记录里最近一次量了这项的那天，中间漏量的日期会跳过）；点击任意一条可编辑、删除（二次确认）。
+- **记录（历史列表）**：按年份分组，每天一条，三项指标一览；每项数值下方标出相对上一次同项测量的增减（`较上次 +4`、`较上次 −0.5`、`较上次 ±0`，增加用暖珊瑚色，减少用墨色，持平用灰色；第一次记录标「首次记录」，该项当天没量则显示 `—` 不显示增减；「上一次」取更早记录里最近一次量了这项的那天，中间漏量的日期会跳过）；点击任意一条可编辑、删除（二次确认）。在家庭空间里编辑已有记录时，记录面板顶部还提供「查看历史版本」：列出这条记录被较新修改覆盖的旧版本、同步冲突里落败的较旧版本与被删除的版本，可以一键恢复（作为一次新的修改同步给家人）。
 - **多宝宝档案**：点顶栏的名字（如 `小芽的成长记录 ⌄`）打开档案面板。可以新建宝宝档案（小名、性别、出生日期，校验空名、非法或不晚于今天的出生日期）、一键切换到另一个宝宝、进入正在看的档案编辑或删除（删除前二次确认并写明会删掉多少条记录，至少保留一个档案）。每个档案的身高 / 体重 / 头围、百分位、历史列表、CSV 导出与导入完全独立，切换时主视图整页刷新、回到顶部。首次打开是一份中性的占位档案「小芽（女 / 2024-01-01）」，在设置里改成自己宝宝的小名、性别和生日即可开始记录。
-- **设置**：修改当前宝宝的小名、性别（女宝宝 / 男宝宝，标准表按生理性别切换重算）、出生日期；删除当前档案；查看所用标准说明；导出当前档案的 CSV、从 CSV 导入到当前档案；云备份入口。
-- **CSV 导入**：设置 →「数据与备份」→「从 CSV 导入」，选一个 CSV 文件后会先给出预览（将新增几条、更新几天、哪些行有问题），确认后才写入。可以直接导入芽记导出的 CSV，也可以用 Excel / WPS / Numbers 自己整理：第一行需要有「日期」列，以及「身高（cm）」「体重（kg）」「头围（cm）」（也认「身高」「体重」「头围」、身长、英文 `date` / `height` / `weight` / `head`，列顺序随意，年龄、月龄、备注等其他列忽略）；逗号、制表符、分号分隔都认，支持带引号的字段与字段内换行；日期接受 `2026-01-10`、`2026/1/10`、`2026.1.10`、`2026年1月10日`、`20260110`；数值可带 `cm` / `kg` / `厘米` / `公斤` 后缀，空、`-`、`—` 视为没量；文件编码支持 UTF-8（带不带 BOM 都行）、GBK / GB18030（中文版 Excel 另存的 CSV）和带 BOM 的 UTF-16（Excel「Unicode 文本」）。**合并规则**：只往当前宝宝档案里加，不删除任何已有记录；同一天只保留一条，CSV 里列出的指标覆盖原值，没列出的指标保持原样；同一天在 CSV 里出现多行时按行序合并；和现有记录完全一样则不改动，也不触发云备份。每行都按记录表单同样的规则校验（真实日期、不早于出生日期、不晚于今天、大于 0、合理范围），有问题的行连同文件行号与原因列出来并跳过，其余行照常导入；表头认不出或文件为空时整份文件不导入并说明原因。单个文件上限 2 MB；`.xlsx` 请先在表格软件里另存为 CSV。
-- **云备份（可选，腾讯云 COS / S3 兼容）**：在设置或档案面板底部点「云备份与恢复」，手动填写一次配置（服务商、地域、存储桶、SecretId / SecretKey、备份目录前缀、设备名、自动备份开关）。密钥保存在本机浏览器，浏览器用 WebCrypto 做 AWS Signature V4 直连对象存储，不经过任何中间服务器。
-  - **自动备份**：每次保存 / 编辑 / 删除记录、新建 / 删除 / 修改档案后 `revision` 递增，停手约 1.4 秒后自动上传（先传一份快照，再更新本设备的 `latest.json`，然后把旧快照清理到最近 8 份）；失败 15 秒后自动重试，最多 2 次，之后等下一次改动、网络恢复或手动「立即备份」。切换正在看的档案不算改动，不会触发上传。
-  - **互不覆盖**：每台设备只写自己的目录 `{prefix}/devices/{deviceId}/`，多台手机共用同一个桶也不会互相覆盖。
-  - **换机恢复**：「从云端恢复」会列出该配置下所有设备的最近备份（设备名、备份时间、档案数、记录数、每个档案的条数；损坏或无法识别的文件自动跳过），新的排前面，本机带「本机」标记。选择一份后展开确认，写明会用云端内容替换本机现有多少档案 / 记录且不能撤销；确认后整体替换本机全部档案，并定位到备份里正在看的那个宝宝。
-  - **状态与错误**：状态卡实时显示已备份 / 正在备份 / 有改动待备份 / 自动备份已关闭 / 备份失败；对跨域（CORS）、存储桶不存在（含漏了 APPID 后缀）、密钥无效、签名不匹配（SecretKey 或地域不对）、无权限、地域不匹配、本机时间偏差都给出中文说明。
+- **设置**：修改当前宝宝的小名、性别（女宝宝 / 男宝宝，标准表按生理性别切换重算）、出生日期；删除当前档案；查看所用标准说明；导出当前档案的 CSV、从 CSV 导入到当前档案；导出 / 恢复全部档案的手动 JSON 备份；家庭同步入口。
+- **CSV 导入**：设置 →「数据与备份」→「从 CSV 导入」，选一个 CSV 文件后会先给出预览（将新增几条、更新几天、哪些行有问题），确认后才写入。可以直接导入芽记导出的 CSV，也可以用 Excel / WPS / Numbers 自己整理：第一行需要有「日期」列，以及「身高（cm）」「体重（kg）」「头围（cm）」（也认「身高」「体重」「头围」、身长、英文 `date` / `height` / `weight` / `head`，列顺序随意，年龄、月龄、备注等其他列忽略）；逗号、制表符、分号分隔都认，支持带引号的字段与字段内换行；日期接受 `2026-01-10`、`2026/1/10`、`2026.1.10`、`2026年1月10日`、`20260110`；数值可带 `cm` / `kg` / `厘米` / `公斤` 后缀，空、`-`、`—` 视为没量；文件编码支持 UTF-8（带不带 BOM 都行）、GBK / GB18030（中文版 Excel 另存的 CSV）和带 BOM 的 UTF-16（Excel「Unicode 文本」）。**合并规则**：只往当前宝宝档案里加，不删除任何已有记录；同一天只保留一条，CSV 里列出的指标覆盖原值，没列出的指标保持原样；同一天在 CSV 里出现多行时按行序合并；和现有记录完全一样则不改动，也不会被当作新的改动同步。每行都按记录表单同样的规则校验（真实日期、不早于出生日期、不晚于今天、大于 0、合理范围），有问题的行连同文件行号与原因列出来并跳过，其余行照常导入；表头认不出或文件为空时整份文件不导入并说明原因。单个文件上限 2 MB；`.xlsx` 请先在表格软件里另存为 CSV。
+- **家庭同步（可选，端到端加密）**：设置或档案面板底部点「家庭同步」。在本机档案上「创建家庭」会生成一把家庭密钥（以分组「恢复码」显示一次），把当前全部宝宝档案加密后上传；「邀请另一位家长」或「添加我的另一台设备」各生成一条 24 小时有效、只能用一次的邀请链接（`https://…/#invite=…&k=…`，家庭密钥放在 `#` 片段里，不会发给服务器）。对方打开链接、起个设备名就加入：新设备拉取全部档案，之后所有设备各自是本机 IndexedDB 的完整副本，改动在 0.8 秒防抖后自动增量推送，打开、切回前台、联网或每 60 秒会自动拉取，也可以随时点「立即同步」。
+  - **离线照常记**：没网时改动先以「待同步」留在本机，联网后自动补传；状态区显示同步中 / 离线 / 有 N 条等待同步 / 已被移出家庭 / 具体错误。
+  - **多设备与权限**：每台设备有独立凭证（随机 256 位令牌，服务器只存 SHA-256），创建者可以移除任意设备，其他家长可以移除自己的设备；「移除」后服务器立即吊销这台设备，并自动把家庭密钥轮换到下一代（代次 +1，只发给仍在用的设备），此后新的写入被移除的设备解不开，但它已经下载到本机的数据无法远程抹掉。设备称呼可改，家庭成员都能看到设备列表（最近活跃时间、本机 / 我的设备 / 创建者 / 已移除）。
+  - **冲突与历史（第一版）**：同一条记录或同一个宝宝档案由两台设备改动时按客户端修改时间「较新者胜」（时间戳由服务器钳制在最多超前 5 分钟以内，完全相同则设备 id 字典序大者胜）。被覆盖的旧版本、以及落败的较旧版本都会归档进该条目的服务器历史（每条约保留最近 20 个版本或 90 天，先到为准），在记录编辑面板里能查看并恢复。
+  - **多空间**：一台设备可以同时有「本机（不参与同步）」空间和多个家庭空间，各自一份完整数据，在家庭同步面板里切换；加入家庭不会动原来的本机档案；被移除或离开家庭时，如果本机空间还是空白的占位档案，会把当前可读到的记录留作本机档案。创建者可以「解散家庭并删除云端数据」，其他成员可以「离开这个家庭」。
+  - **手动 JSON 备份**：不管开不开家庭同步，都可以在设置里「导出 JSON 备份（全部档案）」——一份明文、完整的 `sprout-growth-backup` 文件（全部宝宝与记录，不含家庭密钥与任何令牌，也不会上传），文件名 `sprout-backup-YYYYMMDD-HHMM.json`；「从 JSON 备份恢复」先校验并预览档案数 / 记录数 / 导出时间 / 来源设备，确认后整体覆盖当前空间（在家庭空间里会作为新的修改同步给家人）；损坏或不是芽记备份的文件会被拒绝并说明原因，上限 8 MB。
 - **图表交互**：鼠标悬停 / 触屏点按 / 键盘聚焦查看每个点（日期、年龄、数值、位置）；选中时该点略微放大，并用一条垂直虚线标出它在时间轴上的位置，不画外框、光晕或焦点环；手指在图上左右滑动会沿时间轴逐条切换选中节点，提示与参考线实时跟随（从空白处起手滑动也可以；竖直拖动仍交给页面滚动，不会闪出提示）；鼠标按住拖动同样可以逐点扫过；键盘聚焦时保留可见焦点环，方向键逐个切换、Esc 收起；`查看数据表` 展开等价的表格视图，默认按时间倒序（最近的记录排在最上面）。缺失的指标不会补 0，也不会产生点。
 - **PWA**：可添加到主屏幕，离线也能打开和记录（生产构建通过 Service Worker 预缓存全部资源）。
 
@@ -39,49 +40,58 @@ npx vite --host 127.0.0.1 --port 5188 --strictPort
 其他脚本：
 
 ```bash
-npm test           # Vitest 单元测试（标准数据、百分位、存储、CSV 导出与导入、年龄）
-npm run typecheck  # tsc 类型检查
-npm run build      # 生产构建 → dist/
-npm run preview    # 预览 dist → http://127.0.0.1:4173
+npm test                   # Vitest 单元测试（标准数据、百分位、存储、CSV 导入导出、年龄、家庭加密、同步核心、JSON 备份）
+npm run typecheck          # tsc 类型检查（含 worker/）
+npm run build              # 生产构建 → dist/（本地会自动跳过 Cloudflare 开通步骤）
+npm run preview            # 预览 dist → http://127.0.0.1:4173（仅静态，不含 /api）
+npm run db:migrate:local   # 给本地 D1 应用 migrations/
+npm run worker:dev         # 本机全栈：Worker + 本地 D1 + dist 静态资源 → http://127.0.0.1:8787
+npm run deploy             # 本机已登录 Cloudflare：确保 D1、应用远端迁移并部署（= ci-provision --force --deploy）
 node scripts/make-icons.mjs   # 从 design/logo-sprout.jpg 重新生成全部图标（public/icons）
 ```
 
-## 部署到 Cloudflare（Workers Static Assets）
+本地联调家庭同步：先 `npm run build`，再 `npm run db:migrate:local`，然后 `npm run worker:dev`，打开 `http://127.0.0.1:8787/`（`/api/v1/health` 应返回 `{"ok":true,"db":true,…}`）。只调界面可以用 `npm run dev`：dev server 上没有 `/api`，创建 / 加入家庭会提示连不上同步服务，本机档案不受影响。
 
-纯静态站点，不需要 Functions、数据库或任何服务端。仓库根目录的 `wrangler.toml` 把 `dist/` 声明为一个**没有脚本代码的 Worker 静态资源项目**：`wrangler deploy` 只上传构建产物，由 Cloudflare 直接托管；未知路径（深链、旧书签、主屏幕图标恢复旧地址）由 `not_found_handling = "single-page-application"` 回落到 app shell，真实文件照常优先返回。
+## 部署到 Cloudflare（一个 Worker 同时托管静态资源与同步 API）
+
+站点仍然部署在同一个名为 `sprout` 的 Worker 上：`worker/index.ts` 只接管 `/api/*`（`run_worker_first = ["/api/*"]`），其余请求由 Cloudflare 的 Assets 绑定直接从 `dist/` 返回（不占 Worker 调用额度；未知路径按 `single-page-application` 回落到 app shell）。同步 API 的数据放在 D1 数据库 `sprout-sync` 里。
 
 | Workers Builds 配置项 | 值 |
 | --- | --- |
-| 项目名称（Worker 名称） | `sprout`（与 `wrangler.toml` 的 `name` 一致；只要求在你自己的账号内唯一，可改） |
+| 项目名称（Worker 名称） | `sprout`（与 `wrangler.toml` 的 `name` 一致） |
 | 生产分支 | `main` |
 | 构建命令（Build command） | `npm run build` |
-| 部署命令（Deploy command） | `npx wrangler deploy` |
-| 预览命令（Preview command） | `npx wrangler preview`（默认值即可，只在非 `main` 分支构建时使用） |
+| 部署命令（Deploy command） | `npx wrangler deploy`（默认值即可，不用改） |
+| 预览命令（Preview command） | 默认即可（只在非 `main` 分支构建时使用） |
 | 根目录 | `/`（仓库根，留空即可） |
-| Node 版本 | 根目录 `.node-version` 固定为 `22`（Workers Builds 默认也是 22.x）；也可以在项目设置里加环境变量 `NODE_VERSION=22` |
+| Node 版本 | `.node-version` 固定为 `22`（也可以在项目设置里加 `NODE_VERSION=22`） |
 
-**怎么部署**
+**推上去就会自动完成的事（不需要手动改 Worker 或建库）**
 
-- **连接 Git（推荐）**：Cloudflare Dashboard → Workers & Pages → 创建应用程序 → 来自 Git 仓库 → 选 `blankPen/sprout` → 按上表填写后部署。之后每次 push 到 `main` 自动构建并发布；其他分支和 PR 会生成独立的预览版本。
-- **命令行直传**：`npm run build && npx wrangler deploy`（首次会要求登录 Cloudflare；部署到 `wrangler.toml` 里写的 `sprout`）。
-- `wrangler` 已列在 `devDependencies`，构建时 `npx wrangler deploy` 用的是锁定的版本；`npm run build` 之后的 `npx wrangler deploy --dry-run` 可以在不登录的情况下检查配置和产物清单。
+`npm run build` = `tsc -b && vite build && node scripts/ci-provision.mjs`。前两步构建前端；最后一步只在 Workers Builds 里（检测到 `WORKERS_CI`）生效：
+
+1. `npx wrangler d1 list --json` 查账号里有没有叫 `sprout-sync` 的 D1 数据库，没有就用 `wrangler d1 create sprout-sync` 新建；
+2. 把真实的 `database_id` 写回**这次构建工作区**里的 `wrangler.toml`（仓库里的 `00000000-0000-0000-0000-000000000000` 只是占位符，不需要手填）；
+3. `npx wrangler d1 migrations apply DB --remote` 应用 `migrations/0001_init.sql`（全部 `CREATE TABLE IF NOT EXISTS`，可重复执行）；
+4. 随后的 `wrangler deploy` 就会把 Worker 脚本、D1 绑定与 `dist/` 资源一起发布。
+
+本地运行 `npm run build` 时会打印一行 skipping 并跳过；`npm run deploy` 带 `--force`，在已登录 Cloudflare 的本机做同样的事并直接部署。
+
+**唯一可能需要的一次性回退**：如果 Workers Builds 的 API 令牌没有管理 D1 的权限（`d1 list` / `d1 create` 报认证或权限错误），构建会失败并打印明确提示。这时在 Cloudflare Dashboard → Storage & Databases → D1 手动创建一次名为 `sprout-sync` 的数据库，把它的 Database ID 填进仓库 `wrangler.toml` 的 `database_id`（并提交）；之后的构建查到同名库会直接复用它，继续自动迁移与部署。
+
+**本地全栈验证**
+
+```bash
+npm run build
+npm run db:migrate:local
+npm run worker:dev      # http://127.0.0.1:8787/ ，/api/v1/health 应返回 {"ok":true,"db":true,...}
+```
 
 **仓库里已有的 Cloudflare 配置**
 
-- `wrangler.toml`：`name = "sprout"`、`compatibility_date`、`[assets] directory = "./dist"` 与 `not_found_handling = "single-page-application"`。
-- `public/_headers`（构建后位于 `dist/_headers`）：
-  - 全站安全头：`X-Content-Type-Options: nosniff`、`X-Frame-Options: DENY`、`Referrer-Policy: strict-origin-when-cross-origin`、`Permissions-Policy`（关闭摄像头 / 麦克风 / 定位 / 支付），以及一条 CSP：脚本、字体、Worker、manifest 只允许同源；样式允许 `'unsafe-inline'`（滑动跟手和页签指示条用 React 内联 style）；`connect-src` 放行 `https:`，这样浏览器可以直接连任意 S3 兼容 / 腾讯云 COS 端点。
-  - 缓存：`/assets/*`（带哈希的脚本、样式、字体）一年 `immutable`；`/sw.js`、`/workbox-*.js`、`/registerSW.js`、`/manifest.webmanifest`、`/index.html` 为 `no-cache`，保证新版本发布后 Service Worker 能及时拿到更新；`/icons/*` 缓存一天。
-- `wrangler.toml` 与 `_headers` 由 Cloudflare 读取，不会作为普通资源对外提供（请求 `/_headers`、`/wrangler.toml` 等未知路径时拿到的是 app shell）。
-
-**用 Cloudflare Pages 也可以**
-
-Pages 的配置同样兼容，只是多一个文件：在 `public/` 下新建 `_redirects`，写入 `/*    /index.html   200`（Pages 用这条做深链回落；Workers 不需要它，因此默认没有放这个文件）。然后在 Pages 的 Git 集成里选 `blankPen/sprout`，构建命令 `npm run build`、输出目录 `dist`、生产分支 `main`、框架预设 None 或 Vite；或者命令行 `npm run build && npx wrangler pages deploy dist --project-name <项目名>`。
-
-**部署后要做的两件事**
-
-- 打开部署得到的网址（Workers 默认是 `https://sprout.<你的子域>.workers.dev`；Pages 是 `https://<项目名>.pages.dev`，项目名全局唯一，`sprout` 若被占用就换一个，或绑定自定义域名），确认能正常打开并「添加到主屏幕」。
-- 如果启用云备份，把新网址加进腾讯云 COS 的 CORS 来源（调试时可先填 `*`）。Cloudflare 提供的是 HTTPS，属于安全上下文，浏览器端 WebCrypto 签名可以直接使用；本地 `http://localhost` 调试 S3 的例外在 Cloudflare 上用不到。
+- `wrangler.toml`：`main = "worker/index.ts"`、`compatibility_date = "2026-12-01"`、`[assets]`（`directory = "./dist"`、`binding = "ASSETS"`、`run_worker_first = ["/api/*"]`、`not_found_handling = "single-page-application"`）、`[[d1_databases]]`（绑定 `DB`、库名 `sprout-sync`、`migrations_dir = "migrations"`）。
+- `public/_headers`（构建后位于 `dist/_headers`）：全站安全头（`X-Content-Type-Options: nosniff`、`X-Frame-Options: DENY`、`Referrer-Policy: strict-origin-when-cross-origin`、`Permissions-Policy` 关闭摄像头 / 麦克风 / 定位 / 支付，以及 CSP `default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self' https:; …`；样式允许内联以支持跟手滑动与页签指示条）；`/assets/*` 一年 `immutable`；`/sw.js`、`/workbox-*.js`、`/registerSW.js`、`/manifest.webmanifest`、`/index.html` 为 `no-cache`；`/icons/*` 缓存一天。API 响应由 Worker 返回，不走静态规则。
+- Cloudflare Pages 不再适用：静态 Pages 不能运行这个 Worker 脚本，家庭同步需要部署在 Workers 上。
 
 ## 数据基线：WS/T 423—2022
 
@@ -100,48 +110,90 @@ Pages 的配置同样兼容，只是多一个文件：在 `public/` 下新建 `_
   - 年龄一律实时按出生日期和测量日期计算：整月龄展示用日历借位（"4岁8个月"），图上的月龄用天数 ÷ 30.4375。
 - 关于「2025 / 2026 新版标准」：目前没有官方新版中国儿童生长标准；网上流传的多为对 2025 年《婴幼儿营养喂养评估服务指南（试行）》解读的误读。WHO 2006 / 2007 标准仍是现行的国际参考。本项目不混用基线，以免出现「按 A 标准偏高、按 B 标准中等」的错位。年龄别体重只描述体重在同龄人中的位置，不是胖瘦或健康诊断。
 
-## 存储与备份
+## 存储、同步与加密
 
-### 本地存储（`localStorage`）
+### 本机存储（IndexedDB + 兼容镜像）
 
-- `sprout.growth.v2`（当前数据）：`GrowthLibrary = { schemaVersion: 2, activeProfileId, profiles: GrowthState[], updatedAt, revision }`。
-  - `profiles[i]`：`{ schemaVersion: 2, baby, records }`；`baby = { id, name, gender: 'girls' | 'boys', birthDate: 'YYYY-MM-DD' }`，首次打开为占位档案 `小芽 / 女 / 2024-01-01`，可在设置里修改。
-  - `records[i]`：`{ id, date, height?, weight?, head?, createdAt, updatedAt }`，单位 cm / kg / cm；没量的指标不写入字段。列表按日期倒序存储，一天最多一条。
-  - `revision`：每次数据变更（保存 / 删除记录、新建 / 删除 / 修改档案）加一；`updatedAt` 也只随数据变更更新。仅切换 `activeProfileId` 不改这两个值，因此不会触发云备份。
-  - 读取时校验与清洗：坏 JSON 降级为空库、丢弃非法档案（必须带 `baby` 对象与合法 `records`）、修复重复 / 缺失 id、无效的 `activeProfileId` 回退到第一个档案、丢弃早于出生日期的记录；写入失败（隐私模式 / 空间满）会明确告知且不关闭表单。
-- `sprout.growth.cloud.v1`：云备份配置（服务商、地域、存储桶、endpoint、pathStyle、prefix、`accessKeyId`、`secretAccessKey`、`autoBackup`）。**只在本机浏览器**，不写进任何备份、导出或页面 DOM。
-- `sprout.growth.device.v1`：`{ id, name }`，设备 id 为自动生成的不透明随机串（只用于分目录），设备名默认从 UA 推断（iPhone / Android 手机 / Mac …）并可自定义。
-- `sprout.growth.backup.v1`：`{ lastBackedUpRevision, lastBackedUpAt, lastRestoredAt? }`，用来判断「有没有尚未备份的改动」。
-- 只读取以上四个以 `sprout.` 开头的键；`localStorage` 里其他键（别的应用或更早版本留下的数据）不会被读取、导入或删除。
+- IndexedDB 数据库 `sprout`，对象仓库 `kv`（键值对）；IndexedDB 不可用时退回内存。
+- 键：
+  - `meta:spaces`：这台设备上的空间列表（`local` 加上创建 / 加入过的家庭 id）；`meta:activeSpace`：当前空间。
+  - `space:<spaceId>:library`：每个空间各自的完整档案库 `GrowthLibrary = { schemaVersion: 2, activeProfileId, profiles: GrowthState[], updatedAt, revision }`。
+  - `space:<familyId>:familyName`：家庭名称（从密文解出后缓存在本机）。
+  - `session:<familyId>`：家庭会话——设备 id、成员 id、角色、随机令牌、设备 ECDH 密钥对（私钥以 JWK 存在本机）、当前密钥代次与各代次家庭密钥。
+  - `sync:<familyId>:state`：拉取游标 `cursor` 与最近同步时间；`sync:<familyId>:meta`：每个条目的服务器头信息 `rev / seq / clientUpdatedAt / deviceId / epoch / deleted` 以及尚未发出的本地改动 `pending`。
+- 兼容镜像：当前空间的库同时写到 `localStorage['sprout.growth.v2']`（旧版本与本地 QA 脚本用的键）。启动时 `bootRepo()` 若发现 `localStorage` 里的内容与 IndexedDB 的本机空间不同，会采纳 `localStorage`（兼容旧版升级与测试 seed）。
+- 设备身份：`localStorage['sprout.growth.device.v1'] = { id, name? }`，只用于手动 JSON 备份里标注来源设备与默认设备称呼。
+- 档案结构与之前一致：`profiles[i] = { schemaVersion: 2, baby, records }`，`baby = { id, name, gender: 'girls' | 'boys', birthDate }`，`records[i] = { id, date, height?, weight?, head?, createdAt, updatedAt }`；读取时校验与清洗（坏 JSON 降级、丢弃非法档案、修复重复 / 缺失 id、无效的 `activeProfileId` 回退到第一个档案、丢弃早于出生日期的记录），写入失败（隐私模式 / 空间满）会明确告知且不关闭表单。
 
-### 云端对象布局（S3 / 腾讯云 COS）
+### 同步模型
 
-```text
-{prefix}/devices/{deviceId}/latest.json                 每台设备最新的完整备份
-{prefix}/devices/{deviceId}/snapshots/{时间戳}.json      历史快照，自动清理到最近 8 份
-```
+- **条目（item）**：每个宝宝档案是一条（`baby`）、每条测量记录是一条（`record`），家庭名称是固定的 `family-meta`（`family`）。条目 id 是稳定的（宝宝 / 记录自身的 id），内容整体加密为一个密文；删除是墓碑（`deleted = true`，不再保存明文）。
+- **增量拉取**：家庭有一个单调递增游标 `families.seq`，每个条目有 `seq`；`GET /sync/pull?since=<cursor>` 只返回游标之后变化过的条目，客户端分页拉完并把游标存进 `sync:<familyId>:state`。
+- **推送与冲突（LWW）**：每次本地改动先把 `diffLibrary(上一个库, 新库)` 得到的变更排队成 `pending`（800 毫秒防抖后自动推送，每批最多 50 条，单条密文 ≤ 64 KB）；服务端对每条比较 `clientUpdatedAt`（毫秒；比服务器时间超前超过 5 分钟的会被钳制）与 `deviceId`：
+  - 来件较新（或时间相同且 deviceId 更大）→ **接受**：旧的头写进 `item_history(reason='superseded')`，条目 `rev + 1`、`seq` 取新的家庭游标；
+  - 来件较旧 → **拒绝**并返回当前头：来件内容写进 `item_history(reason='stale')`，不会被丢弃；客户端收到 `stale` 后用服务器头覆盖本地（落败的旧版本留在历史里）。
+- 推送在拉取之前进行（push-then-pull）：离线期间的旧编辑先推上去，被判定为 `stale` 并由服务器归档，再拉到胜出的新版本，两端最终收敛到同一个值。
+- 历史裁剪：每个条目在 `item_history` 里保留最近 20 条或 90 天内（以先到为准），写入时顺手清理更早的；`GET /items/:id/history` 返回最近 50 条供查看与恢复。
+- 首次加入的设备游标为 0，会拉取家庭里现有的全部条目；应用时先合并宝宝档案再合并记录（推送顺序按条目 id 排序，记录可能排在它所属宝宝之前）。
+- 家庭名称也作为条目同步，新设备加入后能看到同一个家庭名。
+- 自动同步时机：切到家庭空间、联网恢复、页面回到前台、窗口获得焦点、以及页面可见时每 60 秒；没有后台推送或 Service Worker 后台同步。
 
-- `prefix` 默认 `sprout-growth`，可改（例如同一个桶放多个家庭）。设备目录按设备 id 隔离，任何设备都不会写或删别的设备的目录；快照清理失败不影响备份成功。
-- 备份文件 `BackupFile`：`{ format: 'sprout-growth-backup', version: 1, exportedAt, device: { id, name }, summary: { profileCount, recordCount, profiles: [{ id, name, gender, birthDate, recordCount }] }, library: GrowthLibrary }`。`summary` 只用于列表展示，恢复时会重新校验整份文件并重算摘要；`format` / `version` 不认识、JSON 损坏或库结构不合法的文件会被跳过。
-- 备份是**明文 JSON**（包含全部档案与记录，不包含密钥与配置），所以存储桶必须保持私有。
-- 以腾讯云 COS 为例：端点 `https://cos.{region}.myqcloud.com`，虚拟主机风格 `https://{bucket}.cos.{region}.myqcloud.com/{key}`（2024-01-01 之后新建的桶不支持 path-style）；签名是 AWS Signature V4（`AWS4-HMAC-SHA256`，service 为 `s3`），上传带真实 payload 的 SHA-256，`x-amz-content-sha256` / `x-amz-date` / `host` 均参与签名。国内 COS 常用地域如 `ap-guangzhou`、`ap-shanghai`、`ap-beijing`、`ap-chengdu`、`ap-nanjing`、`ap-hongkong`；「其他 S3 兼容」可用于 AWS S3、Cloudflare R2、MinIO 等（可勾选 Path-style）。
+### 端到端加密（服务器只存密文）
 
-### 在腾讯云 COS 上准备一个私有桶
+- **家庭密钥（FK）**：32 字节随机数（base64url 43 个字符）。恢复码就是它按每 4 个字符分组、用空格隔开（`xxxx xxxx …`，最后一组 3 个字符）；解析时忽略空白，不把 `-` / `_` 当分隔符（它们本身属于 base64url 字母表）。
+- **条目加密**：`AES-GCM-256`，密钥由 FK 经 `HKDF-SHA256`（salt `sprout-family:<familyId>`，info `sprout-item-v1`）派生；12 字节随机 IV；AAD = `<familyId>|<itemId>|<kind>`，把密文绑定到家庭、条目与类型，防止被挪到别处解密。
+- **设备密钥交换**：每台设备生成 ECDH P-256 密钥对（公钥以未压缩原始点 base64 上传，私钥 JWK 只存本机 IndexedDB）。家庭密钥用 ECDH（本机私钥 × 接收设备公钥）→ `HKDF-SHA256`（salt `<familyId>|<epoch>|<recipientDeviceId>`，info `sprout-envelope-v1`）→ `AES-GCM-256` 包成**密钥信封**（`key_envelopes` 表，每个 (设备, 代次) 一个）。创建家庭时给自己封一份；加入时用邀请链接里的 FK 直接使用并给自己封一份；轮换时由发起设备为所有在用设备各封一份。
+- **设备名**：也用家庭密钥加密（AAD 绑定到 `device-names|<deviceId>|family`），新设备用当前代次的密钥即可解开。
+- **轮换**：移除设备后，发起设备取家庭里全部 `active` 设备公钥，生成新的 FK，代次 `epoch = max(本地, 服务器) + 1`，逐个封装上传 `POST /keys/envelopes`（只允许给 active 设备写），服务器把 `families.key_epoch` 提到新代次。其他在用设备下次同步时先拉信封解出新 FK；旧代次的密钥保留在本机 keyring 里，用来读旧条目。
+- 服务器能看到 / 存储的只有：家庭与成员的随机 id、角色与时间、设备公钥、设备名密文、令牌哈希、每个条目的密文与元数据（id、类型、版本号、客户端时间戳、设备 id、密钥代次、是否删除、字节数）、历史密文、密钥信封、邀请的令牌哈希；**看不到宝宝名字、生日、性别、测量值、家庭名与设备称呼**。本地测试时直接查过本地 D1：`items.ciphertext`、`item_history.ciphertext`、`devices.name_cipher` 没有任何明文片段。
 
-1. 在对象存储控制台创建一个存储桶，记下**地域**和**完整桶名**（带 APPID 后缀，如 `examplebucket-1250000000`）；访问权限保持「私有读写」。
-2. 在「访问管理 CAM」新建一个**子账号**并生成 API 密钥，只授予这个存储桶的最小权限：`GetObject`（读备份）、`PutObject`（上传）、`DeleteObject`（清理旧快照）、`GetBucket`（列举备份），资源范围可以限定到 `sprout-growth/*`。**不要填写主账号密钥**。
-3. 给存储桶配置跨域访问（CORS）规则：来源填本应用部署后的网址（调试时可先 `*`），方法勾选 `GET`、`PUT`、`DELETE`、`HEAD`，Allow-Headers 填 `*`，Expose-Headers 填 `ETag`。没有这条规则，浏览器会拦截上传并提示跨域错误。
-4. 打开应用 → 设置（或档案面板）→「云备份与恢复」→ 选「腾讯云 COS」，填入地域、桶名、SecretId / SecretKey，保存并开启。首次保存后会自动上传一份；再到另一台设备填同一组配置，点「从云端恢复」选这台设备的备份即可。
+### 服务端（Cloudflare Worker + D1）
 
-> 腾讯云文档：[在兼容 S3 的第三方应用中使用 COS 的通用配置](https://cloud.tencent.com/document/product/436/41284)、[设置跨域访问](https://cloud.tencent.com/document/product/436/13318)、[对象存储 COS API 授权策略使用指引](https://cloud.tencent.com/document/product/436/31923)。
+- 代码在 `worker/index.ts`（自包含，不依赖额外运行库；`tsconfig.worker.json` 单独做类型检查），D1 表结构在 `migrations/0001_init.sql`：
+
+| 表 | 作用 |
+| --- | --- |
+| `families` | 家庭：`id`、`seq` 游标、`key_epoch`、`items_count` / `bytes_used`（配额计数）、创建时间 |
+| `members` | 成员：`id`、`family_id`、`role`（`owner` / `parent`）、状态 |
+| `devices` | 设备：`id`、`member_id`、`pubkey`、`token_hash`（唯一）、加密后的设备名、`status`（`active` / `revoked`）、`last_seen_at`、`revoked_at` |
+| `invites` | 邀请：`token_hash`（唯一）、绑定的成员（邀请新家长时为空）、角色、`expires_at`、`used_at` |
+| `items` | 每个条目当前的头：`(family_id, id)` 主键、`kind`、`seq`、`rev`、`client_updated_at`、`device_id`、`epoch`、`iv`、`ciphertext`、`deleted`、`bytes` |
+| `item_history` | 被覆盖 / 落败的旧版本密文：`reason`（`superseded` / `stale`）、`archived_at` |
+| `key_envelopes` | 每台设备每个代次的密钥信封：`(family_id, device_id, epoch)`、`iv`、`wrapped_key`、`sender_pubkey` |
+| `rate_limits` | 简单固定窗口限流：建家庭 10 次/小时/IP、兑换邀请 30 次/小时/IP、生成邀请 30 次/小时/设备 |
+
+- 鉴权：`Authorization: Bearer <token>`，令牌是 24 字节随机数的 base64url，服务器只保存其 SHA-256；每次请求按哈希查设备并关联成员，设备已吊销返回 `401 DEVICE_REVOKED`，所有查询都带 `family_id = 当前设备的家庭`，家庭之间互相隔离（用别的家庭的令牌查条目历史只会得到空列表）。`last_seen_at` 每秒最多更新一次。
+- 邀请：`POST /invites` 生成 24 小时有效、一次性（原子 `UPDATE … WHERE used_at IS NULL`）的随机邀请码；邀请另一位家长会新建 `parent` 成员（owner 也可以显式邀请 `owner`），「添加我的另一台设备」把新设备绑到自己的成员 id 上；被撤销的成员 / 设备不能再用旧邀请。邀请码本身不带 FK，链接里的 FK 只在浏览器 `#` 片段里解析，不进入请求。
+- 配额与限制：单家庭最多 20000 个条目、50 MB 密文（超限时该条返回 `QUOTA_EXCEEDED`，客户端保留 pending 并显示原因）；单批 ≤ 50 条；单条密文 ≤ 64 KB（超限返回 `BAD_REQUEST`）；`pull` 每页默认 200、最大 500。
+- 免费额度（以 Cloudflare 当前免费计划为准）：Workers 每天 100,000 次请求（静态资源走 Assets 不计入）、D1 每天 5,000,000 行读 / 100,000 行写、总存储 5 GB。一个家庭日常使用的请求量很小（每次同步 3～4 个请求），远在免费额度以内；更需要留意的是同一出口 IP 短时间建太多家庭会触发限流。
+
+### API（`/api/v1`，JSON；错误统一为 `{ ok: false, error: { code, message } }`）
+
+| 方法与路径 | 说明 |
+| --- | --- |
+| `GET /health` | 健康检查 `{ ok, db, time }` |
+| `POST /families` | 创建家庭（客户端生成 familyId / memberId / deviceId / 设备密钥对 / 自封信封），返回 `token`、`keyEpoch: 1` 等 |
+| `POST /invites/redeem` | 用邀请码加入：建 / 绑成员、建设备、返回 `token` 与当前 `keyEpoch` |
+| `GET /family` | 家庭信息、成员、设备列表（含公钥、加密的设备名、最近活跃、撤销时间）与密钥代次 |
+| `DELETE /family` | 解散家庭并删除其全部数据（仅 owner） |
+| `POST /invites` | 生成邀请 `{ memberId? }`，返回 `{ code, expiresAt }`（24 小时） |
+| `GET /keys/envelopes` | 自己这台设备在各代次的密钥信封 |
+| `POST /keys/envelopes` | 上传一组 `{ deviceId, epoch, iv, wrappedKey }`（只接受 active 设备；代次最多到 `key_epoch + 1`，可一次提升代次） |
+| `POST /sync/push` | 推送条目 `{ changes: [{ id, kind, clientUpdatedAt, epoch, iv, ciphertext, deleted }] }`，返回每条 `accepted` / `stale` / `error` 与当前 `seq` |
+| `GET /sync/pull?since=&limit=` | 按游标增量拉取，返回 `{ items, nextSince, hasMore }` |
+| `GET /items/:id/history` | 某条目最近 50 条历史版本密文（含代次、时间、设备、原因） |
+| `POST /devices/:id/revoke` | 吊销设备（owner 可吊销任意设备并触发轮换，其他家长只能吊销自己的设备；不能吊销自己唯一的在用设备 `409 LAST_DEVICE`；幂等） |
+| `POST /devices/me/name` | 更新本机设备的称呼密文 |
 
 ### 安全与边界
 
-- 密钥以明文存放在本机 `localStorage`（与其他纯前端应用相同），换取「不经过服务器、不注册账号」；请使用最小权限子账号密钥。清除网站数据或换设备后需要重新填写。
-- 备份里只有宝宝档案和测量记录，没有密钥；页面 DOM、日志、CSV 导出都不包含密钥。
-- 不做多端合并：每台设备各自写自己的目录，恢复是「用某台设备的最近备份整体覆盖本机」。恢复后本机的 `revision` 记为已备份，不会立刻把同一份内容再传一遍。
-- 浏览器端 SigV4 依赖 WebCrypto（`crypto.subtle`），只在安全上下文（HTTPS，或 `localhost` / `127.0.0.1` 调试）可用；部署到公网需要 HTTPS。
-- 自动备份在本应用页面打开时触发（防抖计时器 + `online` 事件），不使用后台同步；PWA 关掉后重新打开会先比对 `revision` 再补传。
+- 家庭密钥、设备私钥、访问令牌只存在于本机 IndexedDB；页面 DOM、手动 JSON 备份、CSV 导出都不包含它们。恢复码与邀请链接里带着 FK，**只发给信任的家人**；链接 24 小时有效且只能用一次，打开后应用会立刻把 `#` 片段从地址栏清掉。
+- 这是零知识设计：服务器无法读取内容，也**无法帮任何人找回数据**。所有设备都丢了只能靠之前保存的恢复码（本版还没有「用恢复码重新加入」的界面）；邀请链接在有效期内被转发给第三人，对方也能加入家庭。
+- 被移除的设备：服务器立即拒绝它的同步请求，之后轮换的新密钥不会发给它，所以新的写入它解不开；但在被移除之前已经同步到它本机的数据无法远程擦除。移除会先吊销、再由发起设备轮换；如果发起设备在吊销后立刻断网，轮换会在下次同步时重试（期间其他设备仍可用旧代次读写）。
+- 邀请链接生成后、被使用前如果家庭发生过密钥轮换，链接里带的旧代次 FK 将无法解开轮换后的新条目——重新生成一条邀请即可（只发生在链接有效期内、且期间移除过设备的情况下）。
+- 冲突用客户端时间做 LWW，依赖设备时钟大致准确（服务器只钳制超前 5 分钟的时间）；第一版没有字段级合并，同一个宝宝档案在两台设备同时改不同字段时后改的那份整条生效，另一份进历史可恢复。
+- 自动同步只在应用页面处于打开状态时发生；不存在后台推送、实时长连接或管理员后台。
+- 每台设备上的家庭副本、会话与令牌存在 IndexedDB（受浏览器同源策略保护），能解锁这台设备的人就能看到已同步的数据。
 
 ## 设计说明
 
@@ -159,73 +211,87 @@ Pages 的配置同样兼容，只是多一个文件：在 `public/` 下新建 `_
 
 ```text
 src/
-  App.tsx                 顶层状态：多档案库、视图切换、保存/删除/改档案、档案新建/切换/删除、云端恢复、toast
+  App.tsx                 顶层状态：多档案库、视图切换、保存/删除/改档案、新建/切换/删除档案、JSON 备份导出恢复、历史版本恢复、邀请链接 hash 解析、toast
+  main.tsx                先 bootRepo() 从 IndexedDB 装载空间与档案库再挂载
   hooks/
-    useCloudBackup.ts     云备份状态机：配置/设备/元数据、自动备份防抖、失败重试、手动备份、恢复标记
+    useFamilySync.ts      家庭同步状态机：活跃空间、会话、本地改动排队（防抖）、自动 / 手动同步、邀请、移除并轮换、改名、离开 / 解散、历史
   components/
     HomeView.tsx          主视图：现状卡、百分位尺、图表、空/超龄状态；左右滑动切指标与入场方向
     GrowthChart.tsx       自绘 SVG 生长曲线（官方色带 + 实测折线 + 选中参考线 + 提示 + 数据表）；触屏点按 / 左右滑动逐点选点；手机宽度自动换用紧凑 viewBox；全屏按钮 + 双击 / 双点切换 + 固定覆盖层（portal 到 body）
     PercentileRuler.tsx   五段百分位尺
     MetricTabs.tsx        三指标页签（滑动指示条）
     HistoryView.tsx       年度分组的历史列表（逐项对比上一次同项测量，标出 ± 增减）
-    RecordSheet.tsx       记一笔 / 编辑 / 删除确认
-    SettingsSheet.tsx     当前宝宝档案、删除档案、标准说明、CSV 导出与导入（预览 / 确认 / 结果）、云备份入口
-    ProfileSheet.tsx      宝宝档案面板：列表 / 切换 / 新建 / 编辑与删除入口 / 云备份入口
-    CloudSheet.tsx        云备份面板：配置表单（COS / S3）、状态卡、立即备份、从云端恢复、断开
+    RecordSheet.tsx       记一笔 / 编辑 / 删除确认；家庭空间里可展开「历史版本」并恢复
+    SettingsSheet.tsx     当前宝宝档案、删除档案、标准说明、CSV 导出与导入（预览 / 确认 / 结果）、手动 JSON 备份（导出 / 校验预览 / 恢复）、家庭同步入口
+    ProfileSheet.tsx      宝宝档案面板：列表 / 切换 / 新建 / 编辑与删除入口 / 家庭同步入口
+    SyncSheet.tsx         家庭同步面板：介绍与空间列表、创建家庭、恢复码、邀请链接、加入家庭、同步状态、成员与设备（移除确认）、恢复码查看、切换空间、离开 / 解散
     BabyFields.tsx        小名 / 性别 / 出生日期共用字段
     Sheet.tsx             原生 dialog 容器：统一关闭按钮、退场动画、下拉手柄关闭
     Icons.tsx / BrandMark.tsx
   lib/
     standards.ts          标准表读取、插值、百分位估算、五档判定
-    storage.ts            多档案库 localStorage 读写、记录/档案校验与增删改
+    storage.ts            多档案库结构、记录 / 档案校验与增删改（纯函数）
+    repo.ts               设备本地仓库：空间、档案库、家庭会话、同步元数据（IndexedDB，镜像到 localStorage）
+    idb.ts                极简 IndexedDB 键值封装（不可用时退回内存）
+    crypto.ts             WebCrypto：家庭密钥与恢复码、AES-GCM 条目加解密、ECDH P-256 设备密钥、密钥信封封装 / 解封
+    syncCore.ts           纯同步逻辑：diffLibrary、pending 队列、push 结果归并、applyHead 把远端条目折回档案库
+    sync.ts               同步 API 客户端与引擎：建家庭 / 加入 / 邀请 / 移除并轮换 / 离开；pushPending、pullOnce、syncFamily、历史读取
+    backup.ts             手动 JSON 备份：构建、校验、文件名、摘要
+    deviceInfo.ts         设备身份与默认设备名
     brand.ts              产品名（芽记 / Sprout）常量，标题与页脚共用
-    s3.ts                 浏览器端 S3 客户端：AWS SigV4 签名、PUT/GET/DELETE、ListObjectsV2、错误中文化
-    cloud.ts              云配置校验与存取、设备身份、备份文件构建/校验、performBackup、listCloudBackups
-    age.ts                日期与年龄换算、备份时间格式化
-    format.ts / export.ts  数值格式化、CSV 生成与下载
+    age.ts                日期与年龄换算、时间格式化
+    format.ts / export.ts 数值格式化、CSV 生成与下载
     csvImport.ts          CSV 导入：解码（UTF-8 / GBK / UTF-16）、解析与校验、按日期合并进档案
     chart.ts              图表横轴范围：最近记录之后 1–2 岁，空状态预览 0–2 岁
-    *.test.ts             Vitest 单测（standards / chart / storage / s3 / cloud / csvImport）
+    *.test.ts             Vitest 单测（standards / chart / storage / csvImport / format / crypto / syncCore / backup）
   data/wst423.json        官方数值（只读静态资源）
   styles/app.css          全部样式与设计令牌
+worker/index.ts           Cloudflare Worker：/api/* 零知识同步 API，其余交给 ASSETS
+migrations/0001_init.sql  D1 表结构（families / members / devices / invites / items / item_history / key_envelopes / rate_limits）
+scripts/ci-provision.mjs  Workers Builds 里自动查找或创建 D1、写回 database_id、应用远端迁移（--force 本机同样可用）
+tsconfig.worker.json     worker 的独立 TS 配置（WebWorker 环境）
 public/icons/             PWA 图标、favicon.svg 与顶栏头像 brand-mark.png（脚本生成）
 public/_headers          Cloudflare 响应头（构建时复制到 dist/）
-wrangler.toml            Cloudflare Workers Static Assets 配置：发布 dist/，SPA 回落
-scripts/make-icons.mjs    从 design/logo-sprout.jpg 生成全部图标（sharp，索引色 PNG 压缩）
-design/logo-sprout.jpg    Logo 源图
-qa/                       浏览器验收脚本（Playwright，驱动本机 Chrome）
-shots/                    验收截图（可删）
+wrangler.toml            Worker + Assets + D1 绑定配置
+scripts/make-icons.mjs   从 design/logo-sprout.jpg 生成全部图标（sharp，索引色 PNG 压缩）
+design/logo-sprout.jpg   Logo 源图
+qa/                      浏览器验收脚本（Playwright，驱动本机 Chrome）
+shots/                   验收截图（可删）
 ```
 
 ## 验证情况
 
-- `npx vitest run`：7 个测试文件、72 个用例通过（standards 16、chart 4、storage 19、s3 8、cloud 9、csvImport 11、format 5）：官方抽查值、月龄网格、插值、五档边界、男女差异、超范围、单调性、一位小数的百分位格式与百分比释义、七个官方锚点回算、图表横轴范围规则；多档案库往返、默认占位档案与键名、忽略无关旧键且不删除、清洗修复、档案新建/切换/删除保护、记录隔离、同日 upsert、编辑冲突、CSV 导出、年龄换算；SigV4 复现 AWS 公开的 *GET Object* 测试向量签名、COS 虚拟主机地址与查询串规范化、分页列举、404/403/NoSuchBucket/网络错误映射、Path-style；配置校验（COS 必须带 APPID、前缀清洗）、密钥不进备份、备份文件校验与摘要重算、设备身份与元数据、`performBackup` 先快照后 latest 并按设备目录清理到 8 份、`listCloudBackups` 聚合多设备并跳过损坏文件；数值格式化与差值符号（增加带 `+`、减少带 `−`、持平 `±0`、两位小数舍入与去尾零）；CSV 导入的导出往返、UTF-8 BOM / GBK / UTF-16 解码、制表符与分号分隔、任意列序与多余列、带引号与字段内换行时的行号、五种日期写法与全角数字、单位后缀与空值记号、同日多行合并、八类坏行逐行报错并跳过、表头缺失 / 空文件报格式错误、合并进档案时新增 / 更新 / 保持不变 / 补齐缺失指标 / 无改动时原样返回。
-- `npx tsc -b --noEmit`：无类型错误。
-- `npm run build`：成功；产出 `dist/`、`manifest.webmanifest`、`sw.js`、`registerSW.js`、`workbox-*.js`、`icons/`、`_headers`，预缓存 21 项（约 749 KiB）。
-- Cloudflare Workers Static Assets 本地模拟（`npx wrangler dev`，读取 `wrangler.toml`）：`/` 与深链 `/some/deep/link` 均返回 app shell（200）；`/assets/*` 返回 `Cache-Control: public, max-age=31536000, immutable`，`/sw.js`、`/workbox-*.js`、`/registerSW.js`、`/manifest.webmanifest`、`/index.html` 返回 `no-cache`，`/icons/*` 一天，CSP 与其余安全头生效；`/_headers`、`/wrangler.toml` 等不作为文件暴露。在该环境下重跑 `qa/flow_cloud.py`（67 项全过）、`qa/flow_record.py`（含 CSV 导出下载，控制台无报错）、`qa/flow_pwa.py`（Service Worker 激活并接管、清单与三个图标 200、断网刷新后主视图仍在、离线仍可保存记录）全部通过。`npx wrangler deploy --dry-run` 校验通过（读取 19 个资源文件，无需登录）。
-- 浏览器验收（Playwright + 本机 Chrome，脚本在 `qa/`）：在 320 / 360 / 390 / 768 / 1280 宽度截图核对；通过真实 UI 走通「空表单报错 → 录入三项 → 同日再记变更新 → 换日期新增 → 软提醒仍可保存 → 非法值拦截 → 历史列表 → 编辑撞日期 → 删除确认 → 切换男童 → 导出 CSV」；验证图表悬停/键盘提示、数据表、头围超 3 岁只展示数值、键盘页签；生产预览下 Service Worker 激活，断网刷新可打开并继续记录。
-- 交互验收（`qa/flow_interact.py`，390×844 触屏上下文，CDP 派发真实 touch 事件 + 指针拖拽）：左滑身高→体重、右滑返回、快速轻扫切换、慢速短拖弹回、头围端左滑阻尼不回绕、竖直手势只滚动不切换、在图表上滑动逐条选点且不切指标（提示与参考线实时跟随）、从空白处起手滑动按时间轴选最近点、竖直拖动图表只滚页面不闪提示、轻点图表圆点出提示且不出现边框或焦点环（只有键盘 Tab 聚焦才显示焦点环）、点空白同时收起提示与参考线、聚焦后方向键切换与 Esc 收起、展开数据表时最近的记录排在最上面且表头说明按时间倒序；页签指示条落到当前指标下方，切页时入场动画方向正确（`paneInNext` / `paneInPrev`）；抽屉打开后身高输入框自动聚焦，Enter 身高→体重→头围→保存，toast 进入/退场（`toastOut`）正常移除；× / Esc / 遮罩 / 下拉手柄四种关闭路径与下拉跟手、遮罩变淡、轻拉弹回、上拉阻尼均通过；设置抽屉同样可关闭；`prefers-reduced-motion: reduce` 下关闭与下拉关闭均立即生效；320 宽度无横向溢出、抽屉不超出视口；控制台无报错。
-- 多档案与云备份验收（`qa/flow_cloud.py`，67 项全过，dev 与生产预览各跑一遍；无真实 COS 密钥，用 Playwright `page.route` 拦截 `https://*.myqcloud.com/**` 模拟一个会校验 `Authorization: AWS4-HMAC-SHA256` 头的 S3 兼容端点，并模拟 AccessDenied 403 与网络中断）：
-  - 全新安装与旧键隔离：空存储首次打开是「小芽的成长记录」、无任何记录，`<title>` 带「芽记」、设置页脚为「芽记 Sprout · …」；首次保存前不写任何存储。预先埋入无关的旧键（含另一份档案库和一份带密钥的旧云配置）后刷新，仍显示空的「小芽」，新键不被写入，旧键原样保留、既不导入也不删除。
-  - 多档案：空表单与未来生日被拦截；新建小满后自动切换、首页为空状态、toast 提示；面板显示两个档案且标出「正在看」；切回小芽记录仍在且切换不加 `revision`；给小满记一笔只进小满；设置里删除需二次确认（写明 1 条记录、云端备份不自动删），「先留着」取消，确认后回退到小芽并 toast；只剩一个档案时不再显示删除入口。
-  - 云备份：空提交报地域错误；密钥可显示 / 隐藏；保存后配置落在 `sprout.growth.cloud.v1`、密钥不进本地库、不进页面 DOM；约 1.4 秒内自动发出 PUT 快照 → PUT latest（虚拟主机风格 COS 地址、SigV4 头、region 与桶正确），备份体格式 / 摘要 / 设备名正确且不含密钥；状态变为「自动备份已开启 · 最近备份在…」并列出桶、地域、目录、设备；新增记录先本地生效、经防抖后自动上传新 revision 并新增快照；新建档案触发含两个档案的备份；切换档案 2.2 秒内无任何上传；「立即备份」上传期间按钮禁用、完成后恢复；AccessDenied 显示权限中文提示、断网显示含 CORS 指引的提示、恢复后手动重试回到已备份；10 个更早的假快照在备份后被清理到最新 8 份；从云端恢复列表按时间倒序、标识「本机」、跳过损坏文件、卡片摘要正确；确认区写明替换数量与不可撤销，「再想想」收起，确认后本地库被替换（2 档案 3 记录）、活跃档案跟随备份、toast 报数、元数据记为已恢复且 2.3 秒内不回传；断开云备份确认后清除配置回到表单，此后再记一笔不会上传。
-  - 390 / 320 宽度：云备份状态页、S3 表单、恢复列表与确认区均不横向溢出、不超出视口，主按钮高度 ≥ 44px；截图核对档案面板、新建档案、设置删除确认、COS / S3 表单、状态卡（成功 / 失败）、恢复列表与确认态。
-- 交互回归 `qa/flow_interact.py` 73 项全过（手势坐标随紧凑布局后的现状卡位置动态计算；竖直滚动与竖直拖动图表改用展开数据表后的可滚动页面验证；键盘 Tab 先到曲线卡的全屏按钮、再按一次到图表本身）；`qa/flow_record.py`、`qa/flow_cloud.py`（67 项）、`qa/flow_import.py`（34 项）、`qa/flow_history.py`（15 项）仍通过。
-- 一屏主页验收（`qa/flow_fit.py`，60 项全过，dev 与生产预览各跑一遍）：在 390×844、393×873、360×800、360×752、412×915 五个手机尺寸下，主页（身高 / 体重 / 头围三个页签）`scrollHeight` 等于视口高度、页面不可滚动，曲线下方的标准数据来源说明底部与「查看数据表」都在悬浮导航栏上方，来源说明在常见手机尺寸下不超过两行，曲线高度保持 ≥ 150px，无横向溢出；点开数据表后页面变为可滚动，收起后回到一屏；320×688 下无横向溢出，滚到底时来源说明仍在导航栏上方；控制台无报错。
-- 图表全屏验收（`qa/flow_fullscreen.py`，55 项全过，dev 与生产预览各跑一遍）：手机触屏（390×844）单点选点不会误进全屏，双击圆点进入全屏并保留选中点 / 参考线 / 提示，全屏卡片是 `fixed` 铺满视口、`role=dialog` 模态、SVG 高 718px（内联 194px）、viewBox 与画布比例一致，背后页面 `overflow: hidden` 锁滚动，图例与完整脚注显示、数据表隐藏，覆盖层盖住底部 dock，无横向溢出；全屏里手指左右滑动仍逐点切换提示与参考线；再次双击退出后内联尺寸恢复、锁滚动解除、仍为一屏、焦点回到内联全屏按钮；全屏按钮可进入并保留选中点、Esc 退出且保留选中点并归还焦点；空白区域双击也能进出全屏；桌面鼠标（1280×800）单击只选点，双击进入全屏（卡片铺满 1280×800，图表区 1219×647）并保留选中点，全屏内点击其他点更新提示，滚轮不会滚动背后页面且退出后滚动位置不变（287 → 287，靠同高占位元素保持布局），Tab 在退出按钮与图表间循环、方向键仍可切换点；横屏手机（844×390）全屏图表高 309px、短屏下隐藏图例与脚注、页面不被滚动；空记录档案也能全屏查看 0–2 岁参考预览；各场景控制台无报错。
-- 历史差值验收（`qa/flow_history.py`，15 项全过，390 与 320 宽度截图核对）：最新一条显示 `较上次 +5` / `+0.6` / `+0.6`；身高回落的记录显示 `较上次 −0.5` 并换墨色；体重不变的显示 `较上次 ±0`；当天没量的头围显示 `—` 且没有增减行，下一次量头围时跳过漏量那天、对比更早的值（`+1.2`）；最早一条三项都标「首次记录」；按钮的 aria-label 把增减读成「比上次增加 / 减少 X cm」「与上次持平」「首次记录」；320 宽度下所有增减文字都留在各自列内、页面无横向溢出；控制台无报错。
-- CSV 导入验收（`qa/flow_import.py`，34 项全过，390 与 320 宽度截图核对）：设置里同时有「导出 CSV 备份」与「从 CSV 导入」；选入混合文件后先预览「从《import.csv》导入 3 条记录？」——新增 2 条、更新 1 天、另有 3 行不会导入，问题列表逐行写出第 5 / 6 / 7 行的原因（日期看不懂、身高「abc」不是有效的数字、早于出生日期）；确认前本地库不变，点「取消」不改任何数据，取消后还能再次选择同一个文件；确认后结果面板与 toast 报数一致，本地库从 8 条变为 10 条且 `revision` 加 1：已有日期保留原 id 与创建时间、换上 CSV 的身高与头围、保留 CSV 没列的体重，`2026/11/20` 与 `2026年11月21日` 都变成新记录，未涉及的旧记录原样不动；关闭设置后主视图显示导入后的最新身高、历史列表 10 条；GBK 编码的 Excel CSV 能正确解码并新增 1 条；原样再导入一次显示「1 条不变」、`revision` 不变、不弹 toast；只有表头的文件给出无确认按钮的空预览，缺少测量列与 0 字节文件分别给出表头说明与空文件提示；320 宽度下面板不横向溢出、按钮高度 46px；控制台无报错。为让短促轻扫在帧间隔抖动时也稳定识别，轻扫判定改为「逐事件平滑速度与整段平均速度取较大者」，阈值 0.25 px/ms。
+- `npx vitest run`：8 个测试文件、80 个用例通过（standards 16、chart 4、storage 19、csvImport 11、format 5、crypto 6、syncCore 14、backup 5）。其中新增：crypto（家庭密钥与恢复码校验、含 `-` / `_` 的密钥往返、恢复码分组为空格、条目加密解密与 AAD 绑定家庭 / 条目 / 类型、设备密钥信封的封装解封与错配拒绝）；syncCore（LWW 比较、diffLibrary 的宝宝 / 记录 / 墓碑变更、pending 排队与保序、push 结果归并含 stale 需拉取与 push 期间新编辑保留、applyHead 合并 / 删除 / 占位档案、先档后记录的远端应用顺序回归）；backup（备份文件构建、摘要、文件名、校验拒绝非备份 / 损坏 / 过大文件、清洗非法值）。
+- `npx tsc -b --noEmit`：无类型错误（包含 `tsconfig.worker.json` 对 `worker/` 的检查）。
+- `npm run build`：成功；产出 `dist/`、`manifest.webmanifest`、`sw.js`、`registerSW.js`、`workbox-*.js`、`icons/`、`_headers`，预缓存 21 项（约 780 KiB）；本地会打印 `[ci-provision] not running in Workers Builds; skipping…` 并跳过 Cloudflare 开通步骤。
+- 本地全栈（`npx wrangler dev --port 8787`，Worker + 本地 D1 + `dist/` 静态资源）：`/api/v1/health` 返回 `{"ok":true,"db":true,…}`；`/`、图标、带哈希的 `/assets/*` 与深链都正常。在该环境跑 `qa/flow_sync.py` 全部通过：
+  - 设备 A 用本机 8 条记录创建家庭「芽芽家」→ 显示 43 字符分组的恢复码 → 首次推送后状态「已同步 · 1 台设备 · 密钥第 1 代」；生成家长邀请链接（`#invite=…&k=…`，24 小时有效）。
+  - 设备 B 打开邀请链接：加入面板自动填入、地址栏的 `#` 片段被清除；加入后自动拉取到 2 个档案的完整数据（宝宝 小芽 + 8 条记录、活跃档案正确、镜像到 localStorage）；同一条链接再次使用被拒绝并提示已被用过。
+  - B 新增一条记录 → A 手动同步后拿到 9 条；A 把 2026-12-19 的身高从 108.4 改为 108.6 → B 同步后同步到 108.6。
+  - 冲突：B 断网后把该记录改成 108.5（较早），A 在线改成 108.8 并同步；B 恢复联网后自动同步，落败的 108.5 被记入历史、本地收敛到 108.8。A 在记录编辑面板展开「历史版本」，看到「同步冲突：较旧的版本 · 爸爸的手机 · 身高 108.5」与两条「被较新的修改覆盖 · 本机」（108.6、108.4），点恢复后 108.5 作为新修改同步回 B。
+  - 多宝宝：A 新建男宝宝「小豆」并自动切换档案 → B 同步到两个档案，切到小豆只有空记录；B 给小豆记一笔 80.5 cm，A 同步后小豆档案里出现该记录，小芽档案不受影响。
+  - 第二台设备：A 生成「添加我的另一台设备」链接，设备 C 加入后拿到两个档案；A 的设备列表显示 3 台（本机 / 我的设备 / 创建者 / 另一位家长）。
+  - 移除与轮换：A 移除「爸爸的手机」→ 该设备标记「已移除」，家庭密钥升到第 2 代；B 打开同步面板显示「这台设备已被移出家庭，无法继续同步」且按钮禁用；A 用新密钥写入一条新记录，C 同步后密钥也升到第 2 代并成功解出新记录，B 拿不到新记录。
+  - 离开 / 解散：B「离开这个家庭」后清除家庭会话与密钥，本机保留一份可读的本地档案（小芽 9 条、小豆 1 条，可继续作为本机档案使用）；A「解散家庭并删除云端数据」后回到本机档案，C 再同步收到凭证失效提示。
+- 手动 JSON 备份（`qa/flow_backup.py`，wrangler dev）：设置里第一个 `.export-btn` 仍是「导出 CSV 备份」；「导出 JSON 备份（全部档案）」下载 `sprout-backup-YYYYMMDD-HHMM.json`，内容 `format: sprout-growth-backup`、`version: 1`、摘要 1 个档案 8 条记录、不含任何令牌或私钥；选入非备份 JSON 报「这个文件不是芽记的 JSON 备份，或者内容已经损坏。」；在新设备（空存储）选入该备份先预览「恢复 1 个档案、8 条记录？（导出于…来自 Mac）」，确认后本机档案变为 小芽 + 8 条记录（含 s8 = 108.4），刷新后仍在 IndexedDB 里。
+- 直接调用 Worker API 的边界检查：跨家庭拉取为空、跨家庭查条目历史为空列表；较旧时间戳的推送以及时归档进 `item_history(stale)`；一次 51 条返回 `413 BATCH_TOO_LARGE`；超过 64 KB 的密文与非法 JSON 返回 400；缺少 / 错误令牌 401；同一邀请码第二次兑换 `410 INVITE_USED`；被吊销设备的令牌访问 `pull` 返回 `401 DEVICE_REVOKED`；非 owner 吊销别的成员返回 403 / 404；本地 D1 的 `items.ciphertext`、`devices.name_cipher` 中搜不到宝宝名、记录数值等任何明文片段。
+- 回归旧验收脚本（`shots.seed` 已改为同时清空 IndexedDB 与 localStorage）：`qa/flow_record.py`、`qa/flow_history.py`（15 项）、`qa/flow_import.py`（34 项）、`qa/flow_more.py`、`qa/flow_fit.py`、`qa/flow_fullscreen.py`、`qa/flow_interact.py`（73 项）、`qa/flow_320.py`、`qa/flow_widths.py`、`qa/flow_range.py` 通过；`qa/flow_pwa.py` 在生产预览下通过（Service Worker 激活并接管、清单与三个图标 200、断网刷新仍可打开并保存记录）。`qa/flow_sync.py`、`qa/flow_backup.py`、`qa/flow_more.py` 与 `qa/flow_import.py` 里的选择器已针对新 UI（家庭同步入口、JSON 备份按钮）做了调整。
+- 未在本地验证的部分：Workers Builds 上用构建令牌真正执行 `d1 list / create / migrations apply --remote`（需要线上环境，见「部署」一节的回退方案）；邀请 24 小时过期（逻辑简单，仅按时间比较）；多个家庭同时存在于同一台设备时的切换只做了单家庭往返。
+- 其余历史验收（一屏主页、图表全屏、历史差值、CSV 导入、交互手势、PWA 离线、320 / 390 / 768 / 1280 宽度截图）在上一版已逐项通过，本轮回归未发现退化。
 
 ## 名字由来
 
 - 中文名 **芽记**：新芽破土、一天一点，像宝宝的身高曲线；「记」是手账式的记录。
-- 英文名 **Sprout**：芽、萌芽，也作动词「生长」。技术标识统一用 `sprout`：包名 `sprout`、存储键 `sprout.growth.*`、默认云备份目录 `sprout-growth`、备份格式 `sprout-growth-backup`、GitHub 仓库 [blankPen/sprout](https://github.com/blankPen/sprout)。
+- 英文名 **Sprout**：芽、萌芽，也作动词「生长」。技术标识统一用 `sprout`：包名 `sprout`、存储键 `sprout.growth.*`、IndexedDB 数据库 `sprout`、手动备份格式 `sprout-growth-backup`、D1 数据库 `sprout-sync`、GitHub 仓库 [blankPen/sprout](https://github.com/blankPen/sprout)。
 
 ## 已知边界
 
 - 身高 / 体重标准表到 81 月龄、头围到 36 月龄；之外只记数值，不给百分位。这是官方标准本身的覆盖范围，不是遗漏。
 - 「约第 X 百分位」是基于 7 个官方锚点的估算，不是重新拟合 LMS 曲线；显示到 0.1 是为了读出连续位置，精度仍受 7 个锚点限制。五档位置则由官方阈值直接判定。
 - 桌面浏览器里是居中的 480px 宽手机画布（本产品定位为手机 H5/PWA）。
-- 未做账号体系、多端合并 / 冲突解决、后台定时同步；CSV 导入只针对当前宝宝档案，只读取日期与身高 / 体重 / 头围（年龄、月龄等列会忽略），不导入 `.xlsx` 等其他格式，也不做跨档案批量导入；未用真实腾讯云密钥联调（S3 客户端已用 AWS 官方签名测试向量与浏览器内模拟 COS 端点验证；正式使用前建议先用测试桶走一遍保存、立即备份与恢复）。
-- 云备份明文存放，依赖桶保持私有与子账号最小权限；密钥存于浏览器 `localStorage`，清除站点数据后需重新填写。
-- `qa/` 与 `shots/` 只是本地验收痕迹，不影响构建。
+- 同步第一版：LWW 按客户端时间戳（超前服务器 5 分钟以上会被钳制），不做字段级合并；历史每条约 20 条 / 90 天；自动同步只在应用打开时发生（打开 / 切回前台 / 联网 / 每 60 秒），没有后台推送。
+- 家庭密钥无法由服务器找回；本版没有「用恢复码重新加入 / 重建密钥」的界面，恢复码用于保存与核对。邀请链接里带密钥，只发给信任的人。
+- 被移除设备已下载的数据无法远程抹除；移除设备后需要发起设备在线完成轮换，其他在用设备下一次同步时自动换到新密钥。
+- 未用线上环境跑过 Workers Builds 的自动开通与部署（本地用 `wrangler dev` + 本地 D1 完整验证了 API、加密与多设备流程）；若构建令牌没有 D1 权限，按「部署」一节的回退手动建库一次即可。
+- CSV 导入只针对当前宝宝档案，只读取日期与身高 / 体重 / 头围（年龄、月龄等列会忽略），不导入 `.xlsx` 等其他格式，也不做跨档案批量导入。
+- `qa/` 与 `shots/` 只是本地验收痕迹，不影响构建；`qa/flow_sync.py` 需要可用的 Worker + D1，`qa/flow_backup.py` 可用生产预览或 `wrangler dev`。
