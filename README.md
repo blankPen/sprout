@@ -22,6 +22,7 @@
 - **图表交互**：鼠标悬停 / 触屏点按 / 键盘聚焦查看每个点（日期、年龄、数值、位置）；选中时该点略微放大，并用一条垂直虚线标出它在时间轴上的位置，不画外框、光晕或焦点环；手指在图上左右滑动会沿时间轴逐条切换选中节点，提示与参考线实时跟随（从空白处起手滑动也可以；竖直拖动仍交给页面滚动，不会闪出提示）；鼠标按住拖动同样可以逐点扫过；键盘聚焦时保留可见焦点环，方向键逐个切换、Esc 收起；`查看数据表` 展开等价的表格视图，默认按时间倒序（最近的记录排在最上面）。缺失的指标不会补 0，也不会产生点。
 - **首次使用引导（首屏）**：全新的本机（只有占位档案）第一次打开先看到「小芽日记」欢迎页：右上角 GitHub Star 入口（仓库 [blankPen/sprout](https://github.com/blankPen/sprout)）+ 三步引导——创建宝宝档案（小名 / 性别 / 出生日期，保存后立即生效）、创建或加入家庭（可选，直接打开对应步骤）、装到桌面（捕获 `beforeinstallprompt` 时给出「安装到桌面」按钮，否则给出 iPhone / iPad 与安卓 / 电脑的手动安装路径）。点「先随便看看，直接进入」或「开始记录」后写入 `localStorage['sprout.onboarded.v1']`，以后不再出现。
 - **PWA 与权限兼容**：可添加到主屏幕，离线也能打开和记录（生产构建通过 Service Worker 预缓存全部资源）。设置里的「从 CSV 导入」「从 JSON 备份恢复」把原生 `<input type="file">` 直接覆盖在按钮面上（不再用隐藏 input 的脚本 click），点击就是原生文件选择手势；家庭同步里的复制在 Clipboard API 不可用时把临时文本框放进已打开的模态 `<dialog>` 内再 `execCommand('copy')`，仍失败时自动选中文字并提示手动复制；`Permissions-Policy` 显式允许 `clipboard-write=(self)`。
+- **手机软键盘适配**：所有输入框都在底部抽屉里。`viewport` 声明 `interactive-widget=resizes-content`，Chrome Android 弹出键盘时布局视口直接缩小，抽屉自然贴在键盘上沿；iOS Safari 等布局视口不变、只缩小可视视口（visual viewport）的浏览器，由 `Sheet.tsx` 监听 `window.visualViewport` 的 `resize` / `scroll`，把抽屉整体上移被键盘盖住的高度（`--sheet-kb`，已计入页面被平移的 `offsetTop`），并用可视高度（`--vvh`）限制抽屉最大高度，键盘收起后自动复位。每次视口变化、聚焦或失焦后都会把当前输入框滚回 `.sheet__scroll` 的可见区域（上方多留出标签的位置），底部保存 / 加入按钮始终停在键盘上方可见；记录、加入家庭、配对码、新建宝宝、设置里的输入框都走同一套逻辑，拉下手柄关闭与退场动画不受影响。
 
 ## 运行
 
@@ -283,6 +284,7 @@ shots/                   验收截图（可删）
 - 未在本地验证的部分：Workers Builds 上用构建令牌真正执行 `d1 list / create / migrations apply --remote`（需要线上环境，见「部署」一节的回退方案）；配对码 10 分钟过期（逻辑简单，仅按时间比较）；多个家庭同时存在于同一台设备时的切换只做了单家庭往返。
 - 首屏引导与 PWA 权限（`qa/flow_welcome.py`，本地 wrangler dev 与线上均可运行）：41 项全部通过——首屏出现与标题「小芽日记」、GitHub Star 链接、三项引导、390×844 一屏无滚动、320 无横向溢出、创建 / 加入家庭直达对应面板、模拟 `beforeinstallprompt` →「安装到桌面」→ 已安装、创建档案校验与完成态、创建家庭后恢复码面板的复制回退（临时 textarea 位于打开的 `dialog[open]` 内并复制完整恢复码；全部被拦截时自动选中恢复码并提示）、三步全部完成态、开始记录后写入标记且刷新不再出现、设置页新名字与 Star 入口、两个原生文件输入覆盖按钮且触摸命中的就是 input、点击「从 JSON 备份恢复」弹出文件选择器、测试家庭通过界面解散。
 - 改名「小芽日记」：`brand.ts`、`index.html`（title / description / apple title）、`vite.config.ts` manifest、`SyncSheet` 分享标题、`SettingsSheet` 备份提示与页脚、`package.json`、`README`；技术标识（`sprout` 包名、存储键、备份格式、数据库与仓库地址）保持不变。
+- 软键盘适配（`qa/flow_keyboard.py`，生产预览与线上均可运行）：53 项全部通过。无头 Chrome 没有真实软键盘，脚本用两种方式模拟：替身 `window.visualViewport` 缩小高度（iOS Safari / 旧版 Android WebView）以及 `page.set_viewport_size` 缩小布局视口（Chrome Android `resizes-content`）。覆盖：记录抽屉聚焦最后的头围输入框、键盘盖住 336px 时抽屉上移到可视区底边、面板高度不超过可视高度、输入框在滚动区与可视区内、保存按钮完整露在键盘上方、键盘弹出时仍可输入、键盘收起后抽屉回到屏幕底部且变量复位；加入家庭面板聚焦 6 位配对码与设备称呼两个输入框（键盘 324px）都能看到且可输入 6 位数字；可视视口带 `offsetTop` 平移时按可见带底边计算上移量；`resizes-content` 场景下布局视口缩小后无额外上移、输入框与保存按钮仍可见、视口恢复后复位；全程无页面报错。截图：`shots/keyboard-record-ios-390.png`、`shots/keyboard-join-ios-390.png`、`shots/keyboard-record-resized-390.png`。
 - 其余历史验收（一屏主页、图表全屏、历史差值、CSV 导入、交互手势、PWA 离线、320 / 390 / 768 / 1280 宽度截图）在上一版已逐项通过，本轮回归未发现退化。
 
 ## 名字由来
@@ -300,4 +302,5 @@ shots/                   验收截图（可删）
 - 被移除设备已下载的数据无法远程抹除；移除设备只吊销令牌、不轮换家庭密钥（因此移除后再用新配对码重新加入也不会出现密钥失效）。
 - 未用线上环境跑过 Workers Builds 的自动开通与部署（本地用 `wrangler dev` + 本地 D1 完整验证了 API、加密与多设备流程）；若构建令牌没有 D1 权限，按「部署」一节的回退手动建库一次即可。
 - CSV 导入只针对当前宝宝档案，只读取日期与身高 / 体重 / 头围（年龄、月龄等列会忽略），不导入 `.xlsx` 等其他格式，也不做跨档案批量导入。
+- 软键盘适配只用无头 Chrome 的模拟视口验证，没有在真实 iPhone Safari / Android Chrome 上实测键盘动画；不同输入法键盘高度不同（由 `visualViewport` 实时给出，代码不写死高度），若个别浏览器在键盘弹出期间不更新 `visualViewport`，输入框仍由浏览器自身的聚焦滚动兜底。
 - `qa/` 与 `shots/` 只是本地验收痕迹，不影响构建；`qa/flow_sync.py` 需要可用的 Worker + D1，`qa/flow_backup.py` 可用生产预览或 `wrangler dev`。

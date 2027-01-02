@@ -1847,6 +1847,8 @@ button:disabled {
 .sheet {
   position: fixed;
   inset: auto 0 0 0;
+  /* --sheet-kb is set by Sheet.tsx while the soft keyboard covers the bottom of the layout viewport. */
+  bottom: calc(var(--sheet-base-bottom, 0px) + var(--sheet-kb, 0px));
   width: 100%;
   max-width: 480px;
   max-height: none;
@@ -1870,7 +1872,8 @@ button:disabled {
   position: relative;
   display: flex;
   flex-direction: column;
-  max-height: min(92dvh, 800px);
+  /* --vvh is the visual viewport height set by Sheet.tsx; it shrinks with the soft keyboard. */
+  max-height: min(92dvh, 800px, calc(var(--vvh, 100dvh) - 8px));
   border-radius: 30px 30px 0 0;
   background: var(--surface);
   box-shadow: 0 -24px 64px -22px rgba(15, 31, 24, 0.5);
@@ -1935,7 +1938,7 @@ button:disabled {
 
 @media (min-width: 560px) {
   .sheet {
-    bottom: 22px;
+    --sheet-base-bottom: 22px;
     width: min(460px, calc(100% - 32px));
   }
 
@@ -2056,6 +2059,11 @@ button:disabled {
   padding: 12px 24px calc(13px + env(safe-area-inset-bottom));
   border-top: 1px solid var(--line);
   background: var(--surface);
+}
+
+/* While the keyboard sits right under the sheet, the home-indicator inset is hidden behind it. */
+.sheet.is-keyboard .sheet__foot {
+  padding-bottom: 10px;
 }
 
 .sheet__foot--row {
