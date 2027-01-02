@@ -262,7 +262,7 @@ export function SettingsSheet({
                   删除 {baby.name} 的档案和 {records.length} 条记录？
                 </p>
                 <p id="profile-delete-desc" className="delete-confirm__desc">
-                  删掉就找不回来了；{syncSummary.startsWith('本机') ? '当前档案没有开启家庭同步。' : '如果在家庭里，家人的设备也会同步这次删除，云端旧版本仍保留在历史里。'}
+                  删掉就找不回来了；{syncSummary.startsWith('未开启') ? '当前档案没有开启家庭同步。' : '如果在家庭里，家人的设备也会同步这次删除，云端旧版本仍保留在历史里。'}
                 </p>
                 <div className="delete-confirm__actions">
                   <button type="button" className="btn btn--ghost" onClick={() => setConfirmingDelete(false)} autoFocus>
@@ -300,6 +300,23 @@ export function SettingsSheet({
           )}
         </div>
 
+        <button
+          type="button"
+          className="cloud-entry cloud-entry--first"
+          onClick={() => {
+            onOpenSync();
+          }}
+        >
+          <span className="cloud-entry__icon" aria-hidden="true">
+            <CloudIcon size={22} />
+          </span>
+          <span className="cloud-entry__text">
+            <strong>家庭同步</strong>
+            <small>{syncSummary}</small>
+          </span>
+          <ChevronRightIcon size={18} className="cloud-entry__chevron" />
+        </button>
+
         <section className="about-block" aria-labelledby="about-standard-title">
           <h3 id="about-standard-title" className="about-block__title">
             关于这份生长标准
@@ -327,22 +344,6 @@ export function SettingsSheet({
           <p>
             记录先保存在这台设备的浏览器（IndexedDB）里，离线也能记。创建一个家庭并邀请家人加入后，每次改动都会先在本机加密再增量同步给家人的设备；服务器只保存密文，看不到内容。换手机时用邀请链接加入，就能把全部档案同步过来。
           </p>
-          <button
-            type="button"
-            className="cloud-entry"
-            onClick={() => {
-              onOpenSync();
-            }}
-          >
-            <span className="cloud-entry__icon" aria-hidden="true">
-              <CloudIcon size={22} />
-            </span>
-            <span className="cloud-entry__text">
-              <strong>家庭同步</strong>
-              <small>{syncSummary}</small>
-            </span>
-            <ChevronRightIcon size={18} className="cloud-entry__chevron" />
-          </button>
           <button type="button" className="btn btn--outline export-btn" onClick={onExport} disabled={records.length === 0}>
             <DownloadIcon size={19} />
             导出 CSV 备份

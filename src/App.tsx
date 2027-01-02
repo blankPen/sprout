@@ -27,7 +27,7 @@ import type { HistoryEntry } from './lib/sync';
 import { getLibrary, saveLibrary } from './lib/repo';
 import { useFamilySync } from './hooks/useFamilySync';
 import { BrandMark } from './components/BrandMark';
-import { GrowthIcon, LedgerIcon, PlusIcon, CheckIcon, ChevronDownIcon } from './components/Icons';
+import { GrowthIcon, LedgerIcon, PlusIcon, CheckIcon, ChevronDownIcon, CloudIcon } from './components/Icons';
 import { HomeView } from './components/HomeView';
 import { HistoryView } from './components/HistoryView';
 import { RecordSheet } from './components/RecordSheet';
@@ -122,7 +122,7 @@ export default function App() {
   }, []);
 
   const syncLine = (() => {
-    if (family.activeSpace === 'local') return '未开启：只保存在本机；可以创建家庭或加入';
+    if (family.activeSpace === 'local') return '未开启：只保存在本机；可创建或加入家庭';
     const name = family.familyName ?? '家庭';
     if (family.phase === 'syncing') return '正在同步…';
     if (family.phase === 'revoked') return `${name} · 这台设备已被移出家庭`;
@@ -132,6 +132,17 @@ export default function App() {
     if (family.lastSyncAt) return `${name} · 已同步 ${formatDateTimeCN(new Date(family.lastSyncAt).toISOString())}`;
     return `${name} · 已连接`;
   })();
+
+  // Small status dot on the top-bar sync button: off = local only, wait = in
+  // flight / needs a network, bad = this device was removed or sync failed.
+  const syncTone: 'off' | 'ok' | 'wait' | 'bad' =
+    family.activeSpace === 'local'
+      ? 'off'
+      : family.phase === 'revoked' || family.phase === 'error'
+        ? 'bad'
+        : family.phase === 'syncing' || family.phase === 'offline' || family.pendingCount > 0
+          ? 'wait'
+          : 'ok';
 
   if (!state || !baby) {
     return (
@@ -381,15 +392,29 @@ export default function App() {
               </span>
             </span>
           </button>
-          <button
-            type="button"
-            className="avatar-btn"
-            aria-haspopup="dialog"
-            aria-label={`打开${baby.name}的档案与设置`}
-            onClick={() => setSettingsOpen(true)}
-          >
-            <span aria-hidden="true">{baby.name.slice(0, 1)}</span>
-          </button>
+          <div className="topbar__actions">
+            <button
+              type="button"
+              className={`sync-btn sync-btn--${syncTone}`}
+              aria-haspopup="dialog"
+              aria-label={
+                family.activeSpace === 'local' ? '家庭同步：未开启，点开设置' : `家庭同步：${syncLine}，点开查看`
+              }
+              onClick={() => setSyncOpen(true)}
+            >
+              <CloudIcon size={20} />
+              {syncTone !== 'off' && <span className="sync-btn__dot" aria-hidden="true" />}
+            </button>
+            <button
+              type="button"
+              className="avatar-btn"
+              aria-haspopup="dialog"
+              aria-label={`打开${baby.name}的档案与设置`}
+              onClick={() => setSettingsOpen(true)}
+            >
+              <span aria-hidden="true">{baby.name.slice(0, 1)}</span>
+            </button>
+          </div>
         </header>
 
         <main id="main-content" className={`main${tab === 'home' ? ' main--home' : ''}`} tabIndex={-1}>
