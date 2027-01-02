@@ -11,7 +11,7 @@ export default defineConfig({
       manifest: {
         name: '芽记 Sprout · 宝宝成长记录',
         short_name: '芽记',
-        description: '把宝宝的身高、体重、头围记下来，看看在同龄人中的位置。本地优先，可选用腾讯云 COS 等 S3 云备份。',
+        description: '把宝宝的身高、体重、头围记下来，看看在同龄人中的位置。本地优先，可选用端到端加密的家庭同步。',
         lang: 'zh-CN',
         start_url: '/',
         scope: '/',
