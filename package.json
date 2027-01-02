@@ -19,6 +19,9 @@
   },
   "dependencies": {
     "@fontsource-variable/fraunces": "^5.2.5",
+    "@sherpaw/asr": "^0.3.0",
+    "@sherpaw/preloader": "^0.3.0",
+    "@sherpaw/shared": "^0.3.0",
     "react": "^19.1.0",
     "react-dom": "^19.1.0"
   },

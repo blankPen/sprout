@@ -1,8 +1,19 @@
+import { fileURLToPath } from 'node:url';
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 import { VitePWA } from 'vite-plugin-pwa';
 
+const fromRoot = (p: string) => fileURLToPath(new URL(p, import.meta.url));
+
 export default defineConfig({
+  resolve: {
+    alias: [
+      // The sherpaw package exports the init helper but not the raw Emscripten
+      // factory; point at the prebuilt factory so we can hand it the cached wasm
+      // binary and model files read from Cache Storage.
+      { find: /^@sherpaw\/asr-factory$/, replacement: fromRoot('./node_modules/@sherpaw/asr/dist/asr-B3QtWJoU.js') },
+    ],
+  },
   plugins: [
     react(),
     VitePWA({
