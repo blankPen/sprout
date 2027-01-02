@@ -478,14 +478,14 @@ export function SyncSheet({ api, initialSub, onClose, onNotify }: Props) {
           )}
 
           <div className="sync-actions">
-            <button type="button" className="btn btn--primary btn--block" onClick={() => setSub('create')}>
+            <button type="button" className="btn btn--primary" onClick={() => setSub('create')}>
               创建家庭
             </button>
-            <button type="button" className="btn btn--outline btn--block" onClick={() => setSub('join')}>
+            <button type="button" className="btn btn--outline" onClick={() => setSub('join')}>
               用配对码加入
             </button>
           </div>
-          <p className="about-block__small">不想开家庭也可以用：数据只留在本机，也可以在「档案与设置」里导出 JSON 或 CSV 手动备份。</p>
+          <p className="about-block__small">不想开家庭也可以用：数据只留在本机，也可以在「档案与设置」里导出 JSON 手动备份。</p>
         </div>
       </Sheet>
     );
@@ -556,7 +556,7 @@ export function SyncSheet({ api, initialSub, onClose, onNotify }: Props) {
                   {formatPairingCode(api.invite.code)}
                 </code>
               </div>
-              <div className="sync-btn-row">
+              <div className="sync-btn-row sync-btn-row--even">
                 <button type="button" className="btn btn--primary" onClick={() => void copy('invite', api.invite!.code, pairRef.current)}>
                   {copied === 'invite' ? '已复制' : '复制配对码'}
                 </button>
@@ -661,7 +661,7 @@ export function SyncSheet({ api, initialSub, onClose, onNotify }: Props) {
               <div className="sync-code" role="group" aria-label="家庭恢复码">
                 <code ref={codeRef}>{fk ? formatRecoveryCode(fk) : '这台设备缺少密钥'}</code>
               </div>
-              <div className="sync-btn-row">
+              <div className="sync-btn-row sync-btn-row--even">
                 <button type="button" className="btn btn--outline" onClick={() => void copy('code', fk ? formatRecoveryCode(fk) : '', codeRef.current)} disabled={!fk}>
                   {copied === 'code' ? '已复制' : '复制恢复码'}
                 </button>

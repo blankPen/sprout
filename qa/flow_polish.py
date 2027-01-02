@@ -60,6 +60,9 @@ with sync_playwright() as p:
     check('save bar is hidden until something changes', pg.locator('dialog[open] .sheet__foot').count() == 0)
     bg = pg.evaluate("getComputedStyle(document.querySelector('dialog[open] .sheet__close')).backgroundColor")
     check('settings close button has an opaque disc', bg not in ('rgba(0, 0, 0, 0)', 'transparent'), bg)
+    bk = pg.evaluate("""(() => { const kids = [...document.querySelectorAll('dialog[open] .backup-json__actions > *')]; const rs = kids.map(el => el.getBoundingClientRect()); return { n: rs.length, a: { x: rs[0].left, y: rs[0].top, w: rs[0].width, h: rs[0].height, right: rs[0].right }, b: { x: rs[1].left, y: rs[1].top, w: rs[1].width, h: rs[1].height, right: rs[1].right }, scrollW: kids.map(el => el.scrollWidth), clientW: kids.map(el => el.clientWidth), text: kids.map(el => el.innerText.trim()), sheet: document.querySelector('dialog[open] .backup-json').getBoundingClientRect().width }; })()""")
+    check('JSON backup buttons share one row at equal width', bk['n'] == 2 and abs(bk['a']['y'] - bk['b']['y']) < 1 and bk['b']['x'] >= bk['a']['right'] and abs(bk['a']['w'] - bk['b']['w']) <= 1 and abs(bk['a']['h'] - bk['b']['h']) <= 1 and all(sw <= cw + 1 for sw, cw in zip(bk['scrollW'], bk['clientW'])), bk)
+    check('export button label drops the old suffix', bk['text'][0] == '导出 JSON 备份' and '全部档案' not in ','.join(bk['text']), bk['text'])
     is_open = pg.evaluate("document.querySelector('dialog[open] details.about-block--fold')?.open")
     check('about-standard notes are collapsed by default', is_open is False, is_open)
     pg.evaluate("() => { const el = document.querySelector('dialog[open] .sheet__scroll'); el.scrollTop = el.scrollHeight; }"); pg.wait_for_timeout(300)
@@ -72,8 +75,8 @@ with sync_playwright() as p:
     pg.locator('.sheet__close').click(); pg.wait_for_timeout(300)
 
     pg.locator('.brand').click(); pg.wait_for_timeout(500)
-    pd = pg.evaluate("(() => { const r = document.querySelector('.profile-link').getBoundingClientRect(); return { w: r.width, h: r.height }; })()")
-    check('edit-profile link is a full-width secondary button', pd['h'] >= 44 and pd['w'] > 250, pd)
+    pd = pg.evaluate("""(() => { const kids = [...document.querySelectorAll('.profile-actions > *')]; const rs = kids.map(el => el.getBoundingClientRect()); return { n: rs.length, a: { x: rs[0].left, y: rs[0].top, w: rs[0].width, h: rs[0].height }, b: { x: rs[1].left, y: rs[1].top, w: rs[1].width, h: rs[1].height }, text: kids.map(el => el.innerText.trim()) }; })()""")
+    check('profile actions share one row at equal size', pd['n'] == 2 and abs(pd['a']['y'] - pd['b']['y']) < 1 and pd['b']['x'] >= pd['a']['x'] + pd['a']['w'] and abs(pd['a']['w'] - pd['b']['w']) <= 1 and abs(pd['a']['h'] - pd['b']['h']) <= 1 and pd['a']['h'] >= 44, pd)
     shot(pg, 'polish-profiles-390.png')
     ctx.close()
 

@@ -240,21 +240,23 @@ export function SettingsSheet({
             <p className="about-block__small">
               导出一个完整的明文备份文件（{profileCount > 1 ? `这台设备空间里的全部 ${profileCount} 个宝宝档案与记录` : `${baby.name} 的全部 ${records.length} 条记录`}），适合自己存到网盘或 U 盘。文件不包含家庭密钥，也不会上传到任何服务器；恢复时会整体覆盖当前空间的档案。
             </p>
-            <button type="button" className="btn btn--outline export-btn json-btn" onClick={onExportJson}>
-              <DownloadIcon size={19} />
-              导出 JSON 备份（全部档案）
-            </button>
-            <label className="btn btn--outline export-btn json-btn file-btn">
-              <UploadIcon size={19} />
-              <span>从 JSON 备份恢复</span>
-              <input
-                type="file"
-                accept=".json,application/json"
-                className="file-btn__input"
-                aria-label="从 JSON 备份恢复：选择备份文件"
-                onChange={handleJsonFile}
-              />
-            </label>
+            <div className="backup-json__actions">
+              <button type="button" className="btn btn--outline export-btn json-btn" onClick={onExportJson}>
+                <DownloadIcon size={19} />
+                <span>导出 JSON 备份</span>
+              </button>
+              <label className="btn btn--outline export-btn json-btn file-btn">
+                <UploadIcon size={19} />
+                <span>从 JSON 备份恢复</span>
+                <input
+                  type="file"
+                  accept=".json,application/json"
+                  className="file-btn__input"
+                  aria-label="从 JSON 备份恢复：选择备份文件"
+                  onChange={handleJsonFile}
+                />
+              </label>
+            </div>
             {jsonError && (
               <p className="form-note form-note--error" role="alert">
                 {jsonError}

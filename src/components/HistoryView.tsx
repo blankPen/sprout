@@ -166,7 +166,7 @@ export function HistoryView({ state, onEdit, onCreate }: Props) {
               </ol>
             </section>
           ))}
-          <p className="ledger-foot">记录先存在这台设备上；在右上角设置里可以开启家庭同步或导出 CSV。</p>
+          <p className="ledger-foot">记录先存在这台设备上；在右上角设置里可以开启家庭同步或备份 JSON。</p>
         </div>
       )}
     </section>

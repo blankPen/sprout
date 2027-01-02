@@ -136,7 +136,7 @@ export function ProfileSheet({ library, today, syncSummary, onClose, onSwitch, o
         </ul>
 
         <div className="profile-actions">
-          <button type="button" className="btn btn--outline btn--block" onClick={() => setMode('create')}>
+          <button type="button" className="btn btn--outline" onClick={() => setMode('create')}>
             <PlusIcon size={18} />
             新建宝宝档案
           </button>
@@ -147,7 +147,7 @@ export function ProfileSheet({ library, today, syncSummary, onClose, onSwitch, o
               onEditCurrent();
             }}
           >
-            编辑正在看的档案、删除档案
+            编辑 / 删除档案
           </button>
         </div>
 
