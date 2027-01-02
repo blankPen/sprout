@@ -54,6 +54,8 @@ def seed(pg, st):
         db.close();
       } catch (e) {}
       if (s) localStorage.setItem('sprout.growth.v2', JSON.stringify(s));
+      // Seeded runs act as a returning user: skip the first-run welcome page.
+      localStorage.setItem('sprout.onboarded.v1', '1');
     }""", st)
     pg.reload(wait_until='networkidle'); pg.wait_for_timeout(1700)
 def shot(pg,name,full=False):

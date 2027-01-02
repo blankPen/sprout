@@ -1,6 +1,7 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import { formatDateTimeCN } from '../lib/age';
+import { APP_NAME } from '../lib/brand';
 import { formatRecoveryCode } from '../lib/crypto';
 import { detectDeviceName, loadDeviceInfo } from '../lib/deviceInfo';
 import type { FamilyApi } from '../hooks/useFamilySync';
@@ -11,6 +12,8 @@ interface Props {
   api: FamilyApi;
   /** Full invite link captured from the URL hash on first open. */
   initialInvite?: string | null;
+  /** Open straight on the create / join step (used by the welcome screen). */
+  initialSub?: 'create' | 'join' | null;
   onClose: () => void;
   onNotify: (text: string) => void;
 }
@@ -35,17 +38,37 @@ async function copyText(text: string): Promise<boolean> {
       return true;
     }
   } catch {
-    /* fall back below */
+    /* permission denied or no focus: fall back below */
   }
   try {
+    // A modal <dialog> makes everything outside it inert, so the scratch
+    // textarea has to live inside the open sheet for execCommand to work.
+    const host: HTMLElement = document.querySelector<HTMLDialogElement>('dialog[open]') ?? document.body;
     const ta = document.createElement('textarea');
     ta.value = text;
     ta.setAttribute('readonly', '');
+    ta.setAttribute('aria-hidden', 'true');
+    ta.tabIndex = -1;
     ta.style.position = 'fixed';
+    ta.style.top = '0';
+    ta.style.left = '0';
+    ta.style.width = '1px';
+    ta.style.height = '1px';
+    ta.style.padding = '0';
+    ta.style.border = '0';
     ta.style.opacity = '0';
-    document.body.appendChild(ta);
+    ta.style.fontSize = '16px';
+    host.appendChild(ta);
+    ta.focus({ preventScroll: true });
     ta.select();
-    const ok = document.execCommand('copy');
+    // iOS Safari only honours the selection range when it is set explicitly.
+    ta.setSelectionRange(0, text.length);
+    let ok = false;
+    try {
+      ok = document.execCommand('copy');
+    } catch {
+      ok = false;
+    }
     ta.remove();
     return ok;
   } catch {
@@ -53,9 +76,29 @@ async function copyText(text: string): Promise<boolean> {
   }
 }
 
-export function SyncSheet({ api, initialInvite, onClose, onNotify }: Props) {
+/** Select the visible text so it can still be copied by hand when the API is blocked. */
+function selectText(el: HTMLElement | null): void {
+  if (!el) return;
+  try {
+    if (el instanceof HTMLTextAreaElement || el instanceof HTMLInputElement) {
+      el.focus({ preventScroll: true });
+      el.select();
+      return;
+    }
+    const range = document.createRange();
+    range.selectNodeContents(el);
+    const sel = window.getSelection();
+    sel?.removeAllRanges();
+    sel?.addRange(range);
+  } catch {
+    /* best-effort */
+  }
+}
+
+export function SyncSheet({ api, initialInvite, initialSub, onClose, onNotify }: Props) {
   const isFamily = api.activeSpace !== 'local';
-  const [sub, setSub] = useState<Sub>(initialInvite ? 'join' : 'main');
+  const [sub, setSub] = useState<Sub>(initialInvite ? 'join' : (initialSub ?? 'main'));
+  const codeRef = useRef<HTMLElement>(null);
   const [familyNameDraft, setFamilyNameDraft] = useState('我们的家');
   const [deviceName, setDeviceName] = useState(() => loadDeviceInfo().name);
   const [joinLink, setJoinLink] = useState(initialInvite ?? '');
@@ -78,10 +121,17 @@ export function SyncSheet({ api, initialInvite, onClose, onNotify }: Props) {
   }, []);
 
   const copy = useCallback(
-    async (label: string, text: string) => {
+    async (label: string, text: string, source?: HTMLElement | null) => {
       const ok = await copyText(text);
       setCopied(ok ? label : null);
-      flash(ok ? '已复制' : '复制没有成功，请长按文字手动复制');
+      if (!ok && source) selectText(source);
+      flash(
+        ok
+          ? '已复制'
+          : source
+            ? '没能自动复制，已选中文字，请长按或按 Ctrl/⌘+C 复制'
+            : '复制没有成功，请长按文字手动复制',
+      );
       window.setTimeout(() => setCopied(null), 2200);
     },
     [flash],
@@ -343,11 +393,17 @@ export function SyncSheet({ api, initialInvite, onClose, onNotify }: Props) {
             </p>
           </header>
           <div className="sync-code" role="group" aria-label="家庭恢复码">
-            <code>{code || '正在生成…'}</code>
+            <code ref={codeRef}>{code || '正在生成…'}</code>
           </div>
-          <button type="button" className="btn btn--outline btn--block" onClick={() => void copy('code', code)} disabled={!code}>
+          <button type="button" className="btn btn--outline btn--block" onClick={() => void copy('code', code, codeRef.current)} disabled={!code}>
             {copied === 'code' ? '已复制' : '复制恢复码'}
           </button>
+          {notices && (
+            <p className="sync-flash" role="status" aria-live="polite">
+              <CheckIcon size={16} />
+              {notices}
+            </p>
+          )}
           <p className="about-block__small sync-warn">
             不要截图发到群里，也不要和邀请链接放在一起。建议抄在纸上，或存进密码管理器。以后在「家庭同步」里可以再次查看。
           </p>
@@ -493,7 +549,11 @@ export function SyncSheet({ api, initialInvite, onClose, onNotify }: Props) {
               </label>
               <textarea id="sync-invite-link" className="cloud-input sync-textarea" readOnly rows={3} value={api.invite.link} onFocus={(e) => e.currentTarget.select()} />
               <div className="sync-btn-row">
-                <button type="button" className="btn btn--primary" onClick={() => void copy('invite', api.invite!.link)}>
+                <button
+                  type="button"
+                  className="btn btn--primary"
+                  onClick={() => void copy('invite', api.invite!.link, document.getElementById('sync-invite-link'))}
+                >
                   {copied === 'invite' ? '已复制' : '复制链接'}
                 </button>
                 {typeof navigator !== 'undefined' && typeof navigator.share === 'function' && (
@@ -501,7 +561,7 @@ export function SyncSheet({ api, initialInvite, onClose, onNotify }: Props) {
                     type="button"
                     className="btn btn--ghost"
                     onClick={() => {
-                      void navigator.share({ title: '芽记 · 家庭邀请', text: '一起记录宝宝的成长吧：', url: api.invite!.link }).catch(() => undefined);
+                      void navigator.share({ title: `${APP_NAME} · 家庭邀请`, text: '一起记录宝宝的成长吧：', url: api.invite!.link }).catch(() => undefined);
                     }}
                   >
                     分享…
@@ -595,10 +655,10 @@ export function SyncSheet({ api, initialInvite, onClose, onNotify }: Props) {
           {showCode ? (
             <>
               <div className="sync-code" role="group" aria-label="家庭恢复码">
-                <code>{fk ? formatRecoveryCode(fk) : '这台设备缺少密钥'}</code>
+                <code ref={codeRef}>{fk ? formatRecoveryCode(fk) : '这台设备缺少密钥'}</code>
               </div>
               <div className="sync-btn-row">
-                <button type="button" className="btn btn--outline" onClick={() => void copy('code', fk ? formatRecoveryCode(fk) : '')} disabled={!fk}>
+                <button type="button" className="btn btn--outline" onClick={() => void copy('code', fk ? formatRecoveryCode(fk) : '', codeRef.current)} disabled={!fk}>
                   {copied === 'code' ? '已复制' : '复制恢复码'}
                 </button>
                 <button type="button" className="btn btn--ghost" onClick={() => setShowCode(false)}>

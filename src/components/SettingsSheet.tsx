@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useState } from 'react';
 import type { ChangeEvent, FormEvent } from 'react';
 import type { Sex } from '../lib/standards';
 import { formatAge, formatDateTimeCN } from '../lib/age';
@@ -17,8 +17,8 @@ import type { BackupFile } from '../lib/backup';
 import type { SaveResult } from './RecordSheet';
 import { Sheet } from './Sheet';
 import { BabyFields } from './BabyFields';
-import { ChevronRightIcon, CloudIcon, DownloadIcon, UploadIcon } from './Icons';
-import { APP_NAME, APP_NAME_EN } from '../lib/brand';
+import { ChevronRightIcon, CloudIcon, DownloadIcon, GithubIcon, StarIcon, UploadIcon } from './Icons';
+import { APP_NAME, APP_REPO_URL } from '../lib/brand';
 
 export type ImportResult =
   | { ok: true; created: number; updated: number; unchanged: number }
@@ -90,10 +90,8 @@ export function SettingsSheet({
   const [birthDate, setBirthDate] = useState(baby.birthDate);
   const [error, setError] = useState<string | null>(null);
   const [confirmingDelete, setConfirmingDelete] = useState(false);
-  const fileInputRef = useRef<HTMLInputElement>(null);
   const [importView, setImportView] = useState<ImportView | null>(null);
   const [importError, setImportError] = useState<string | null>(null);
-  const jsonInputRef = useRef<HTMLInputElement>(null);
   const [jsonPreview, setJsonPreview] = useState<{ fileName: string; file: BackupFile } | null>(null);
   const [jsonError, setJsonError] = useState<string | null>(null);
 
@@ -108,13 +106,13 @@ export function SettingsSheet({
       return;
     }
     if (file.size > MAX_BACKUP_BYTES) {
-      setJsonError('文件太大了（超过 8 MB），请确认选的是芽记导出的 JSON 备份。');
+      setJsonError('文件太大了（超过 8 MB），请确认选的是小芽日记导出的 JSON 备份。');
       return;
     }
     try {
       const parsed = parseBackupFile(await file.text());
       if (!parsed) {
-        setJsonError('这个文件不是芽记的 JSON 备份，或者内容已经损坏。');
+        setJsonError('这个文件不是小芽日记的 JSON 备份，或者内容已经损坏。');
         return;
       }
       setJsonPreview({ fileName: file.name, file: parsed });
@@ -146,7 +144,7 @@ export function SettingsSheet({
       return;
     }
     if (file.size > MAX_CSV_BYTES) {
-      setImportError('文件太大了（超过 2 MB），请确认选的是芽记导出的 CSV 备份。');
+      setImportError('文件太大了（超过 2 MB），请确认选的是小芽日记导出的 CSV 备份。');
       return;
     }
     try {
@@ -354,29 +352,19 @@ export function SettingsSheet({
               : '有了第一条记录之后，就可以导出备份了。'}
           </p>
 
-          <input
-            ref={fileInputRef}
-            type="file"
-            accept=".csv,text/csv,text/plain"
-            className="sr-only"
-            tabIndex={-1}
-            aria-hidden="true"
-            onChange={handleImportFile}
-          />
-          <button
-            type="button"
-            className="btn btn--outline export-btn"
-            onClick={() => {
-              setImportError(null);
-              setImportView(null);
-              fileInputRef.current?.click();
-            }}
-          >
+          <label className="btn btn--outline export-btn file-btn">
             <UploadIcon size={19} />
-            从 CSV 导入
-          </button>
+            <span>从 CSV 导入</span>
+            <input
+              type="file"
+              accept=".csv,text/csv,text/plain"
+              className="file-btn__input"
+              aria-label="从 CSV 导入：选择 CSV 文件"
+              onChange={handleImportFile}
+            />
+          </label>
           <p className="about-block__small">
-            导入到 {baby.name} 的档案里：可以是芽记导出的 CSV，也可以是自己用 Excel、WPS 或 Numbers 整理的表。第一行要有「日期」，以及「身高（cm）」「体重（kg）」「头围（cm）」中至少一列；同一天只保留一条，CSV 里列出的数值会覆盖原值，不会删除其他记录。
+            导入到 {baby.name} 的档案里：可以是小芽日记导出的 CSV，也可以是自己用 Excel、WPS 或 Numbers 整理的表。第一行要有「日期」，以及「身高（cm）」「体重（kg）」「头围（cm）」中至少一列；同一天只保留一条，CSV 里列出的数值会覆盖原值，不会删除其他记录。
           </p>
 
           {importError && (
@@ -441,31 +429,21 @@ export function SettingsSheet({
             <p className="about-block__small">
               导出一个完整的明文备份文件（这台设备空间里的全部 {librarySummary(profileCount, state.records.length)}，以及其他档案），适合自己存到网盘或 U 盘。文件不包含家庭密钥，也不会上传到任何服务器。
             </p>
-            <input
-              ref={jsonInputRef}
-              type="file"
-              accept=".json,application/json"
-              className="sr-only"
-              tabIndex={-1}
-              aria-hidden="true"
-              onChange={handleJsonFile}
-            />
             <button type="button" className="btn btn--outline export-btn json-btn" onClick={onExportJson}>
               <DownloadIcon size={19} />
               导出 JSON 备份（全部档案）
             </button>
-            <button
-              type="button"
-              className="btn btn--outline export-btn json-btn"
-              onClick={() => {
-                setJsonError(null);
-                setJsonPreview(null);
-                jsonInputRef.current?.click();
-              }}
-            >
+            <label className="btn btn--outline export-btn json-btn file-btn">
               <UploadIcon size={19} />
-              从 JSON 备份恢复
-            </button>
+              <span>从 JSON 备份恢复</span>
+              <input
+                type="file"
+                accept=".json,application/json"
+                className="file-btn__input"
+                aria-label="从 JSON 备份恢复：选择备份文件"
+                onChange={handleJsonFile}
+              />
+            </label>
             {jsonError && (
               <p className="form-note form-note--error" role="alert">
                 {jsonError}
@@ -497,7 +475,12 @@ export function SettingsSheet({
           </p>
         </section>
 
-        <p className="settings-colophon">{APP_NAME} {APP_NAME_EN} · {baby.name}的成长记录 · 本地优先</p>
+        <a className="settings-star" href={APP_REPO_URL} target="_blank" rel="noopener noreferrer">
+          <GithubIcon size={15} />
+          <StarIcon size={13} fill="currentColor" />
+          <span>喜欢的话，去 GitHub 点个 Star</span>
+        </a>
+        <p className="settings-colophon">{APP_NAME} · {baby.name}的成长记录 · 本地优先</p>
       </div>
 
       <footer className="sheet__foot">

@@ -6,6 +6,7 @@ import { downloadCsv } from './lib/export';
 import { applyCsvRows } from './lib/csvImport';
 import type { CsvRow } from './lib/csvImport';
 import {
+  DEFAULT_BABY,
   SaveError,
   activeProfile,
   addProfile,
@@ -36,8 +37,25 @@ import { SettingsSheet } from './components/SettingsSheet';
 import type { ImportResult } from './components/SettingsSheet';
 import { ProfileSheet } from './components/ProfileSheet';
 import { SyncSheet } from './components/SyncSheet';
+import { Welcome } from './components/Welcome';
 
 type Tab = 'home' | 'history';
+
+const ONBOARD_KEY = 'sprout.onboarded.v1';
+
+/** True for a fresh local library nobody has written to yet (empty or the starter profile). */
+function isPlaceholderLibrary(lib: GrowthLibrary): boolean {
+  if (lib.profiles.length === 0) return true;
+  if (lib.profiles.length > 1) return false;
+  const p = lib.profiles[0];
+  return (
+    p.records.length === 0 &&
+    p.baby.id === DEFAULT_BABY.id &&
+    p.baby.name === DEFAULT_BABY.name &&
+    p.baby.gender === DEFAULT_BABY.gender &&
+    p.baby.birthDate === DEFAULT_BABY.birthDate
+  );
+}
 
 interface RecordSheetRequest {
   recordId?: string;
@@ -66,8 +84,21 @@ export default function App() {
   const [recordSheet, setRecordSheet] = useState<RecordSheetRequest | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [profilesOpen, setProfilesOpen] = useState(false);
-  const [syncOpen, setSyncOpen] = useState(false);
-  const [inviteLink, setInviteLink] = useState<string | null>(null);
+  const [inviteLink, setInviteLink] = useState<string | null>(() => {
+    if (typeof window === 'undefined' || !window.location.hash) return null;
+    return parseInviteLink(window.location.href) ? window.location.href : null;
+  });
+  const [syncOpen, setSyncOpen] = useState<boolean>(() => inviteLink !== null);
+  const [syncStart, setSyncStart] = useState<'create' | 'join' | null>(() => (inviteLink ? 'join' : null));
+  const [welcomeOpen, setWelcomeOpen] = useState<boolean>(() => {
+    if (inviteLink) return false;
+    try {
+      if (window.localStorage.getItem(ONBOARD_KEY) === '1') return false;
+    } catch {
+      /* storage unavailable: still guide first-time visitors */
+    }
+    return isPlaceholderLibrary(library);
+  });
   const [toast, setToast] = useState<Toast | null>(null);
   const toastTimer = useRef<number | null>(null);
   const toastExitTimer = useRef<number | null>(null);
@@ -79,28 +110,31 @@ export default function App() {
   const family = useFamilySync(library, replaceLibrary);
   const state = library.profiles.length > 0 ? activeProfile(library) : null;
   const baby = state?.baby;
+  const placeholder = isPlaceholderLibrary(library);
 
   useEffect(() => {
+    if (welcomeOpen) {
+      document.title = `${APP_NAME} · 宝宝的成长记录`;
+      return;
+    }
     if (baby) document.title = `${baby.name}的成长记录 · ${APP_NAME}`;
-  }, [baby]);
+  }, [baby, welcomeOpen]);
 
   useEffect(() => {
     window.scrollTo(0, 0);
   }, [tab]);
 
-  // An invite link opens the join sheet once; the hash is removed afterwards so
+  // An invite link opens the join sheet once; the hash is removed right away so
   // the secret family key does not linger in the address bar or history.
   useEffect(() => {
-    if (typeof window === 'undefined') return;
-    if (window.location.hash && parseInviteLink(window.location.href)) {
-      setInviteLink(window.location.href);
-      setSyncOpen(true);
-      try {
-        window.history.replaceState(null, '', window.location.pathname + window.location.search);
-      } catch {
-        /* ignore */
-      }
+    if (!inviteLink) return;
+    try {
+      window.history.replaceState(null, '', window.location.pathname + window.location.search);
+    } catch {
+      /* ignore */
     }
+    // First mount only: later inviteLink values come from the sync sheet itself.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   useEffect(
@@ -120,6 +154,44 @@ export default function App() {
       toastExitTimer.current = window.setTimeout(() => setToast(null), 210);
     }, 2800);
   }, []);
+
+  const openSync = useCallback((start?: 'create' | 'join') => {
+    setSyncStart(start ?? null);
+    setSyncOpen(true);
+  }, []);
+
+  const closeSync = useCallback(() => {
+    setSyncOpen(false);
+    setInviteLink(null);
+    setSyncStart(null);
+  }, []);
+
+  function finishWelcome(): void {
+    try {
+      window.localStorage.setItem(ONBOARD_KEY, '1');
+    } catch {
+      /* the flag only remembers the choice on this device */
+    }
+    setWelcomeOpen(false);
+    window.scrollTo(0, 0);
+  }
+
+  /** Saves the starter profile from the welcome screen (same rules as editing it later). */
+  function handleWelcomeProfile(patch: { name: string; gender: Sex; birthDate: string }): SaveResult {
+    try {
+      const nowIso = new Date().toISOString();
+      const nextState = updateBaby(state!, patch);
+      const nextLibrary = replaceProfile(library, nextState, nowIso);
+      if (!saveLibrary(nextLibrary)) return { ok: false, message: '没能写入本机存储，请检查浏览器是否禁用了网站数据。' };
+      setLibrary(nextLibrary);
+      setFreshKey((k) => k + 1);
+      haptic();
+      return { ok: true };
+    } catch (err) {
+      if (err instanceof SaveError) return { ok: false, message: err.message };
+      return { ok: false, message: '没有保存成功，请再试一次。' };
+    }
+  }
 
   const syncLine = (() => {
     if (family.activeSpace === 'local') return '未开启：只保存在本机；可创建或加入家庭';
@@ -370,7 +442,19 @@ export default function App() {
       <a className="skip-link" href="#main-content">
         跳到主要内容
       </a>
-      <div className="app-frame">
+      <div className={`app-frame${welcomeOpen ? ' app-frame--welcome' : ''}`}>
+        {welcomeOpen ? (
+          <Welcome
+            baby={baby}
+            today={today}
+            profileDone={!placeholder}
+            family={family}
+            onSaveProfile={handleWelcomeProfile}
+            onOpenFamily={openSync}
+            onDone={finishWelcome}
+          />
+        ) : (
+          <>
         <header className="topbar">
           <button
             type="button"
@@ -400,7 +484,7 @@ export default function App() {
               aria-label={
                 family.activeSpace === 'local' ? '家庭同步：未开启，点开设置' : `家庭同步：${syncLine}，点开查看`
               }
-              onClick={() => setSyncOpen(true)}
+              onClick={() => openSync()}
             >
               <CloudIcon size={20} />
               {syncTone !== 'off' && <span className="sync-btn__dot" aria-hidden="true" />}
@@ -449,6 +533,8 @@ export default function App() {
             <span>记录</span>
           </button>
         </nav>
+          </>
+        )}
       </div>
 
       {recordSheet && (
@@ -478,7 +564,7 @@ export default function App() {
           }}
           onOpenSync={() => {
             setProfilesOpen(false);
-            setSyncOpen(true);
+            openSync();
           }}
         />
       )}
@@ -494,7 +580,7 @@ export default function App() {
           onDeleteProfile={handleDeleteProfile}
           onOpenSync={() => {
             setSettingsOpen(false);
-            setSyncOpen(true);
+            openSync();
           }}
           onExport={handleExport}
           onImport={handleImportCsv}
@@ -507,10 +593,8 @@ export default function App() {
         <SyncSheet
           api={family}
           initialInvite={inviteLink}
-          onClose={() => {
-            setSyncOpen(false);
-            setInviteLink(null);
-          }}
+          initialSub={syncStart}
+          onClose={closeSync}
           onNotify={showToast}
         />
       )}

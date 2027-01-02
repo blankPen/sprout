@@ -24,7 +24,7 @@ def new_page(b, w=390, h=844, touch=True):
 
 def seed(pg, st=None):
     pg.goto(BASE, wait_until='networkidle')
-    pg.evaluate("s=>localStorage.setItem('sprout.growth.v2', JSON.stringify(s))", st or state([dict(r) for r in RECORDS]))
+    pg.evaluate("s=>{localStorage.setItem('sprout.growth.v2', JSON.stringify(s)); localStorage.setItem('sprout.onboarded.v1','1');}", st or state([dict(r) for r in RECORDS]))
     pg.reload(wait_until='networkidle'); pg.wait_for_timeout(1700)
 
 def shot(pg, name):

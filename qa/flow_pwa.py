@@ -9,6 +9,9 @@ with sync_playwright() as p:
     pg.on('console', lambda m: errs.append((m.type,m.text)) if m.type=='error' else None)
     pg.on('pageerror', lambda e: errs.append(('pageerror',str(e))))
     pg.goto(BASE, wait_until='networkidle')
+    pg.wait_for_timeout(700)
+    if pg.locator('.welcome').count():
+        pg.click('.welcome__skip'); pg.wait_for_timeout(600)
     sw=pg.evaluate("async()=>{const r=await navigator.serviceWorker.ready; return {scope:r.scope, active:!!r.active, state:r.active&&r.active.state}}")
     print('SW ready:', sw)
     link=pg.get_attribute('link[rel=manifest]','href'); print('manifest link:', link)

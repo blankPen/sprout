@@ -9,8 +9,8 @@ export default defineConfig({
       registerType: 'autoUpdate',
       includeAssets: ['icons/apple-touch-icon.png', 'icons/favicon.svg'],
       manifest: {
-        name: '芽记 Sprout · 宝宝成长记录',
-        short_name: '芽记',
+        name: '小芽日记 · 宝宝成长记录',
+        short_name: '小芽日记',
         description: '把宝宝的身高、体重、头围记下来，看看在同龄人中的位置。本地优先，可选用端到端加密的家庭同步。',
         lang: 'zh-CN',
         start_url: '/',
