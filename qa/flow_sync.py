@@ -299,6 +299,8 @@ def run():
         open_sync(A)
         A.click('dialog[open] button:has-text("添加我的另一台设备")')
         A.wait_for_selector('#sync-invite-link', timeout=8000)
+        label = A.inner_text('dialog[open] .sync-invite .cloud-field__label')
+        assert label == '在这台新设备上打开的链接', f'a previous invite lingered: {label}'
         dlink = A.input_value('#sync-invite-link')
         close_sheet(A)
         ctxC, C = new_page(b, 390, 844); PAGES['C'] = C

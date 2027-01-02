@@ -430,6 +430,9 @@ export function useFamilySync(library: GrowthLibrary, onReplaceLibrary: (lib: Gr
   const makeInvite = useCallback(async (kind: 'parent' | 'device'): Promise<{ ok: boolean; message?: string }> => {
     const s = sessionRef.current;
     if (!s) return { ok: false, message: '当前不在家庭里' };
+    // Drop the previous link right away: while a new one is being generated the
+    // old card must not linger, or it could be copied as if it were the new kind.
+    setInvite(null);
     try {
       const res = await createInviteApi(s, kind);
       setInvite({ link: res.link, expiresAt: res.expiresAt, kind });
