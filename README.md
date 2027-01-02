@@ -1,58 +1,59 @@
 <div align="center">
-  <img src="docs/assets/logo.png" width="128" alt="小芽日记 Logo" />
+  <img src="docs/assets/logo.png" width="96" alt="小芽日记 Logo">
   <h1>小芽日记 · Sprout</h1>
-  <p><strong>把宝宝长大的每一厘米，记成一本安静的小日记。</strong></p>
-
+  <p><strong>把宝宝长大的每一厘米，记成一本小日记。</strong></p>
+  <p>记录身高、体重和头围，查看生长曲线。<br>本机保存，离线可用，支持家庭加密同步。</p>
   <p>
-    <a href="https://xiaoya.openz.top/"><img src="https://img.shields.io/badge/%E5%9C%A8%E7%BA%BF%E4%BD%93%E9%AA%8C-xiaoya.openz.top-2f6b55?style=for-the-badge" alt="在线体验：xiaoya.openz.top"></a>
-    <a href="#特性"><img src="https://img.shields.io/badge/%E7%AB%AF%E5%88%B0%E7%AB%AF%E5%8A%A0%E5%AF%86-%E5%AE%B6%E5%BA%AD%E5%90%8C%E6%AD%A5-c2604a?style=for-the-badge" alt="端到端加密"></a>
-    <a href="#特性"><img src="https://img.shields.io/badge/%E4%BA%91%E7%AB%AF%E5%A4%87%E4%BB%BD-%E6%8D%A2%E6%9C%BA%E5%8F%AF%E6%81%A2%E5%A4%8D-5c7a5c?style=for-the-badge" alt="云端备份"></a>
-    <a href="#特性"><img src="https://img.shields.io/badge/PWA-%E6%97%A0%E9%9C%80%E4%B8%8B%E8%BD%BD%20%C2%B7%20%E7%A6%BB%E7%BA%BF%E5%8F%AF%E7%94%A8-b07d2b?style=for-the-badge" alt="PWA 应用，无需下载"></a>
-  </p>
-
-  <p>
-    <a href="https://xiaoya.openz.top/"><strong>🌱 立即使用：https://xiaoya.openz.top/</strong></a>
+    <a href="https://xiaoya.openz.top/"><strong>打开小芽日记</strong></a> ·
+    <a href="docs/assets/desktop.png">桌面预览</a> ·
+    <a href="docs/DEVELOPMENT.md">开发与部署</a>
   </p>
 </div>
 
-**小芽日记** 是一个给宝宝记录身高、体重、头围的小工具。打开网页就能用，也能像 App 一样装到手机桌面；对照国家卫生行业标准 **WS/T 423—2022**，每条记录都会告诉你在同龄小朋友里的位置。记录默认只保存在本机，也可以邀请家人一起用。
+<p align="center">
+  <img src="docs/assets/home-height.png" width="31%" alt="月夜小屋与身高曲线，4 岁 8 个月时身高 108.4 厘米，约第 49.9 百分位">
+  <img src="docs/assets/home-weight.png" width="31%" alt="果园插画和体重曲线，最近一次测量为 17.6 千克">
+  <img src="docs/assets/home-head.png" width="31%" alt="热气球插画和头围曲线，2 岁 11 个月时头围 49.4 厘米">
+</p>
 
-## 特性
+## 从第一笔开始
 
-- **🔐 端到端加密** — 家庭同步时，数据先在手机本机加密再上传，服务器只保存密文，看不到宝宝名字和任何测量数值。家人用 6 位配对码加入，10 分钟内有效、只能用一次。
-- **☁️ 云端备份与同步** — 创建家庭后，全部宝宝档案会自动加密同步到云端，换手机输入配对码就能把档案找回来；也可以随时导出 JSON 备份文件，或从备份恢复。
-- **📱 PWA 应用，无需下载** — 不用去应用商店，浏览器打开就能记。添加到主屏幕后和原生 App 一样全屏使用，断网也能打开和记录。
-- **📈 权威百分位** — 内置 WS/T 423—2022 官方 7 条百分位线（P3–P97），自动给出百分位、位置判断和白话释义；支持多宝宝档案，左右滑动切换指标，删除记录可撤销。
+1. **建档案。** [打开网页](https://xiaoya.openz.top/)，填上宝宝的小名、性别和出生日期。点首页左上角的名字，可以新建或切换宝宝档案。
+2. **记一笔。** 日期默认是今天，补记时点「更改」。只填这次量过的项目，输入框下方会显示上次的数值和日期。同一天再记会更新当天的记录。
+3. **看变化。** 在「成长」页左右滑动，切换身高、体重和头围。每项都标着自己的测量日期。在曲线上滑动可以逐次查看，双击可全屏，也可以展开数据表。
+4. **查旧记录。** 「记录」页按年份排列，每项都标出与上次测量的差值。点开任意一条就能修改，误删后可以撤销。
 
-## 手机截图
+<p align="center">
+  <img src="docs/assets/record-sheet.png" width="31%" alt="记一笔表单，填了身高和体重，头围留空">
+  <img src="docs/assets/history.png" width="31%" alt="按年份排列的测量记录，显示每项比上次增加了多少">
+  <img src="docs/assets/family-sync.png" width="31%" alt="家庭同步面板，可创建家庭或用配对码加入">
+</p>
 
-<table>
-<tr>
-<td align="center" width="25%">
-  <img src="docs/assets/home-height.png" width="176" alt="小芽日记首页：身高曲线、百分位印章与参考曲线">
-  <br><sub><strong>成长曲线</strong><br>百分位与 7 条官方参考线</sub>
-</td>
-<td align="center" width="25%">
-  <img src="docs/assets/record-sheet.png" width="176" alt="记一笔底部抽屉：填写身高、体重，提示上次测量值">
-  <br><sub><strong>记一笔</strong><br>只填量了的项目，提示上次测量</sub>
-</td>
-<td align="center" width="25%">
-  <img src="docs/assets/family-sync.png" width="176" alt="家庭同步面板：端到端加密，2 台设备，6 位配对码邀请家人">
-  <br><sub><strong>家庭同步</strong><br>端到端加密，配对码邀请家人</sub>
-</td>
-<td align="center" width="25%">
-  <img src="docs/assets/settings-bottom.png" width="176" alt="数据与备份：导出 JSON 备份、从备份恢复、清除本地缓存">
-  <br><sub><strong>备份与恢复</strong><br>JSON 备份导出与恢复</sub>
-</td>
-</tr>
-</table>
+## 怎么读生长曲线
 
-## 在线体验
+**橙色圆点是宝宝的实测值，绿色曲线是同月龄、同性别儿童的参考线。** 以截图中的小芽为例，4 岁 8 个月时身高 108.4 厘米，约在第 49.9 百分位，接近同龄女童的中位数。把几次测量连起来，就能看到她自己的生长趋势。
 
-直接打开 **[https://xiaoya.openz.top/](https://xiaoya.openz.top/)**，在浏览器菜单里选择「添加到主屏幕」就可以像 App 一样使用。
+小芽日记依据国家卫生行业标准 **WS/T 423—2022《7 岁以下儿童生长标准》** 的 7 条参考线（P3、P10、P25、P50、P75、P90、P97）估算百分位。身高和体重参考表到 **6 岁 9 个月**，头围到 **3 岁**。超出范围后仍可记录和查看实测值，不再估算百分位。
 
-开发、部署与实现细节见 [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md)。
+百分位仅供参考。如果担心孩子的生长情况，可以带上历次测量记录咨询儿科医生。
 
-<div align="center">
-  <sub>如果它也陪着你的小芽长大，欢迎去 <a href="https://github.com/blankPen/sprout">GitHub</a> 点一颗 ⭐</sub>
-</div>
+## 和家人一起记
+
+在「家庭同步」里选择「创建家庭」，再点「邀请另一位家长」。家人在自己的设备上选择「用配对码加入」，输入 **6 位配对码**。配对码 10 分钟内有效，只能用一次。
+
+默认只在本机保存。创建家庭后，当前空间里的所有宝宝档案都会加入同步。家庭同步采用端到端加密，档案和测量记录先在设备上加密，服务器只保存这些内容的密文。断网时可以继续记录，恢复联网后会自动同步。
+
+## 换手机前，先留一份备份
+
+- 如果**只在本机记录**，请在换手机、换浏览器或清除网站数据前备份。打开「档案与设置」→「[数据与备份](docs/assets/settings-bottom.png)」，选择「导出 JSON 备份」。在新设备上选择「从 JSON 备份恢复」。
+- 如果**已开启家庭同步**，可以在仍属于该家庭的设备上生成新配对码，让新手机加入。确认档案和记录都已同步，再移除旧设备。
+
+> JSON 备份是明文文件，请妥善保管。恢复前可以预览，确认后会覆盖当前空间里的全部宝宝档案和记录。如果正在使用家庭同步，恢复的内容也会同步给家人。
+
+## 添加到手机桌面
+
+首次联网打开并加载完成后，就可以离线使用。iPhone 和 iPad 上用 Safari 点「分享」→「添加到主屏幕」。安卓手机上打开浏览器菜单，选择「安装应用」或「添加到主屏幕」。
+
+---
+
+[在线使用](https://xiaoya.openz.top/) · [本地开发、部署与生长标准说明](docs/DEVELOPMENT.md)
