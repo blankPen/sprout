@@ -3,6 +3,7 @@ import { VoiceMicError, startVoiceSession } from '../lib/voiceEngine';
 import type { VoiceSessionController } from '../lib/voiceEngine';
 import { parseVoiceText } from '../lib/voiceParse';
 import type { VoiceParseResult } from '../lib/voiceParse';
+import type { MicProblem, MicProblemKind } from '../lib/micError';
 
 export type VoicePhase = 'idle' | 'starting' | 'listening' | 'stopping' | 'error';
 
@@ -11,21 +12,25 @@ export interface VoiceDictation {
   transcript: string;
   parsed: VoiceParseResult | null;
   error: string | null;
+  errorKind: MicProblemKind | null;
+  errorSteps: string[];
   start: () => Promise<void>;
   stop: () => Promise<void>;
   cancel: () => void;
 }
 
-function engineErrorMessage(err: unknown): string {
-  if (err instanceof VoiceMicError) return err.message;
-  return '语音引擎没能准备好，请再试一次。';
+const ENGINE_ERROR: MicProblem = { kind: 'unknown', message: '语音引擎没能准备好，请再试一次。', steps: [] };
+
+function engineProblem(err: unknown): MicProblem {
+  if (err instanceof VoiceMicError) return err.problem;
+  return ENGINE_ERROR;
 }
 
 export function useVoiceDictation(opts: { today: string; birthDate: string }): VoiceDictation {
   const { today, birthDate } = opts;
   const [phase, setPhase] = useState<VoicePhase>('idle');
   const [transcript, setTranscript] = useState('');
-  const [error, setError] = useState<string | null>(null);
+  const [problem, setProblem] = useState<MicProblem | null>(null);
   const controllerRef = useRef<VoiceSessionController | null>(null);
   const runRef = useRef(0);
 
@@ -35,7 +40,7 @@ export function useVoiceDictation(opts: { today: string; birthDate: string }): V
     controllerRef.current = null;
     setPhase('idle');
     setTranscript('');
-    setError(null);
+    setProblem(null);
   }, []);
 
   const start = useCallback(async () => {
@@ -44,7 +49,7 @@ export function useVoiceDictation(opts: { today: string; birthDate: string }): V
     controllerRef.current?.cancel();
     controllerRef.current = null;
     setTranscript('');
-    setError(null);
+    setProblem(null);
     setPhase('starting');
     try {
       const controller = await startVoiceSession((text) => {
@@ -58,7 +63,7 @@ export function useVoiceDictation(opts: { today: string; birthDate: string }): V
       setPhase('listening');
     } catch (err) {
       if (runRef.current !== run) return;
-      setError(engineErrorMessage(err));
+      setProblem(engineProblem(err));
       setPhase('error');
     }
   }, []);
@@ -77,7 +82,7 @@ export function useVoiceDictation(opts: { today: string; birthDate: string }): V
     } catch (err) {
       if (runRef.current !== run) return;
       controllerRef.current = null;
-      setError(engineErrorMessage(err));
+      setProblem(engineProblem(err));
       setPhase('error');
     }
   }, []);
@@ -96,5 +101,15 @@ export function useVoiceDictation(opts: { today: string; birthDate: string }): V
     return parseVoiceText(transcript, { today, birthDate });
   }, [transcript, today, birthDate]);
 
-  return { phase, transcript, parsed, error, start, stop, cancel: reset };
+  return {
+    phase,
+    transcript,
+    parsed,
+    error: problem?.message ?? null,
+    errorKind: problem?.kind ?? null,
+    errorSteps: problem?.steps ?? [],
+    start,
+    stop,
+    cancel: reset,
+  };
 }

@@ -652,6 +652,8 @@ export default function App() {
                   transcript: voice.transcript,
                   parsed: voice.parsed,
                   error: voice.error,
+                  errorKind: voice.errorKind,
+                  errorSteps: voice.errorSteps,
                   onStop: () => void voice.stop(),
                   onRetry: () => void voice.start(),
                 }

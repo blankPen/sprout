@@ -60,9 +60,23 @@ export async function startMicCapture(onChunk: (samples: Float32Array) => void):
   if (typeof navigator === 'undefined' || !navigator.mediaDevices?.getUserMedia) {
     throw new Error('mic-unsupported');
   }
-  const stream = await navigator.mediaDevices.getUserMedia({
-    audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true },
-  });
+  if (window.isSecureContext === false) {
+    throw new Error('mic-insecure');
+  }
+  let stream: MediaStream;
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({
+      audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+    });
+  } catch (err) {
+    // Some Android WebViews reject the processed-audio constraints outright; retry with plain audio.
+    const name = err instanceof Error ? err.name : '';
+    if (name === 'OverconstrainedError' || name === 'TypeError') {
+      stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    } else {
+      throw err;
+    }
+  }
   const Ctor = window.AudioContext ?? (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
   if (!Ctor) {
     stream.getTracks().forEach((t) => t.stop());

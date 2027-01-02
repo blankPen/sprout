@@ -10,6 +10,7 @@ import { formatValue } from '../lib/format';
 import { Sheet } from './Sheet';
 import { VoiceBubble } from './VoiceBubble';
 import type { VoicePhase } from '../hooks/useVoiceDictation';
+import type { MicProblemKind } from '../lib/micError';
 import type { VoiceParseResult } from '../lib/voiceParse';
 
 export interface SaveResult {
@@ -33,6 +34,8 @@ interface Props {
     transcript: string;
     parsed: VoiceParseResult | null;
     error: string | null;
+    errorKind?: MicProblemKind | null;
+    errorSteps?: string[];
     onStop: () => void;
     onRetry: () => void;
   };
@@ -264,6 +267,8 @@ export function RecordSheet({ state, today, recordId, initialDate, voice, onClos
                 (voice.parsed.height !== undefined || voice.parsed.weight !== undefined || voice.parsed.head !== undefined),
             )}
             error={voice.error}
+            errorKind={voice.errorKind}
+            errorSteps={voice.errorSteps}
             issues={voice.parsed?.issues ?? []}
             onStop={voice.onStop}
             onRetry={voice.onRetry}
