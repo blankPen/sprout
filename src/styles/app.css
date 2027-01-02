@@ -3543,7 +3543,9 @@ button:disabled {
   line-height: 1.75;
   letter-spacing: 0.03em;
   color: var(--ink);
-  word-break: break-all;
+  white-space: normal;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
   user-select: all;
 }
 
