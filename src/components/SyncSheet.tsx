@@ -194,11 +194,11 @@ export function SyncSheet({ api, initialSub, onClose, onNotify }: Props) {
     setBusy(false);
   }
 
-  async function makeInvite(kind: 'parent' | 'device') {
+  async function makeInvite() {
     if (busy) return;
     setBusy(true);
     setFormError(null);
-    const res = await api.makeInvite(kind);
+    const res = await api.makeInvite();
     setBusy(false);
     if (!res.ok) {
       setFormError(res.message ?? '邀请没有生成成功');
@@ -544,18 +544,13 @@ export function SyncSheet({ api, initialSub, onClose, onNotify }: Props) {
           </h3>
           <p className="sync-section__desc">配对码里加密带着家庭密钥，只在对方设备上解开，服务器看不到。配对码 10 分钟内有效，只能用一次。</p>
           <div className="sync-btn-row">
-            <button type="button" className="btn btn--outline" onClick={() => void makeInvite('parent')} disabled={busy || api.phase === 'revoked'}>
+            <button type="button" className="btn btn--outline" onClick={() => void makeInvite()} disabled={busy || api.phase === 'revoked'}>
               邀请另一位家长
-            </button>
-            <button type="button" className="btn btn--outline" onClick={() => void makeInvite('device')} disabled={busy || api.phase === 'revoked'}>
-              添加我的另一台设备
             </button>
           </div>
           {api.invite && (
             <div className="sync-invite" role="group" aria-label="配对码">
-              <span className="cloud-field__label">
-                {api.invite.kind === 'parent' ? '发给另一位家长的配对码' : '在这台新设备上输入的配对码'}
-              </span>
+              <span className="cloud-field__label">发给另一位家长的配对码</span>
               <div className="sync-code sync-code--pair">
                 <code id="sync-invite-code" ref={pairRef}>
                   {formatPairingCode(api.invite.code)}

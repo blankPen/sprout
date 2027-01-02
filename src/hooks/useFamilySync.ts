@@ -52,12 +52,12 @@ export interface FamilyApi {
   pendingCount: number;
   lastSyncAt: number | null;
   online: boolean;
-  invite: { code: string; expiresAt: number; kind: 'parent' | 'device' } | null;
+  invite: { code: string; expiresAt: number } | null;
   createFamily: (familyName: string, deviceName: string) => Promise<{ ok: boolean; message?: string }>;
   joinFamily: (code: string, deviceName: string) => Promise<{ ok: boolean; message?: string }>;
   syncNow: () => Promise<void>;
   refresh: () => Promise<void>;
-  makeInvite: (kind: 'parent' | 'device') => Promise<{ ok: boolean; message?: string }>;
+  makeInvite: () => Promise<{ ok: boolean; message?: string }>;
   clearInvite: () => void;
   revoke: (deviceId: string) => Promise<{ ok: boolean; message?: string }>;
   renameDevice: (name: string) => Promise<{ ok: boolean; message?: string }>;
@@ -107,7 +107,7 @@ export function useFamilySync(library: GrowthLibrary, onReplaceLibrary: (lib: Gr
   const [pendingCount, setPendingCount] = useState(0);
   const [lastSyncAt, setLastSyncAt] = useState<number | null>(null);
   const [online, setOnline] = useState<boolean>(() => (typeof navigator === 'undefined' ? true : navigator.onLine !== false));
-  const [invite, setInvite] = useState<{ code: string; expiresAt: number; kind: 'parent' | 'device' } | null>(null);
+  const [invite, setInvite] = useState<{ code: string; expiresAt: number } | null>(null);
 
   const libraryRef = useRef(library);
   const activeRef = useRef(activeSpace);
@@ -421,15 +421,14 @@ export function useFamilySync(library: GrowthLibrary, onReplaceLibrary: (lib: Gr
     void refreshSpaces();
   }, [refreshInfo, refreshSpaces]);
 
-  const makeInvite = useCallback(async (kind: 'parent' | 'device'): Promise<{ ok: boolean; message?: string }> => {
+  const makeInvite = useCallback(async (): Promise<{ ok: boolean; message?: string }> => {
     const s = sessionRef.current;
     if (!s) return { ok: false, message: '当前不在家庭里' };
-    // Drop the previous code right away: while a new one is being generated the
-    // old card must not linger, or it could be copied as if it were the new kind.
+    // Drop the previous code right away so an old card cannot linger while a new one is generated.
     setInvite(null);
     try {
-      const res = await createInviteApi(s, kind);
-      setInvite({ code: res.code, expiresAt: res.expiresAt, kind });
+      const res = await createInviteApi(s);
+      setInvite({ code: res.code, expiresAt: res.expiresAt });
       return { ok: true };
     } catch (e) {
       if (e instanceof SyncError && e.code === 'NETWORK') return { ok: false, message: '连不上同步服务，请检查网络后再试' };

@@ -413,12 +413,14 @@ def run():
         log('小豆 records on A:', [(r['date'], r.get('height')) for r in ld['records']])
         assert len(ld['records']) == 1 and ld['records'][0]['height'] == 80.5
 
-        # ---------- 7. owner's second device (device pairing code) ----------
+        # ---------- 7. another device joins with the same pairing-code entry ----------
         open_sync(A)
-        A.click('dialog[open] button:has-text("添加我的另一台设备")')
+        assert A.locator('dialog[open] button:has-text("添加我的另一台设备")').count() == 0, 'second device button should be gone'
+        assert A.locator('dialog[open] .sync-section:has(#sync-invite-title) button').count() == 1, 'only one invite button should remain'
+        A.click('dialog[open] button:has-text("邀请另一位家长")')
         A.wait_for_selector('#sync-invite-code', timeout=8000)
         label = A.inner_text('dialog[open] .sync-invite .cloud-field__label')
-        assert label == '在这台新设备上输入的配对码', f'a previous invite lingered: {label}'
+        assert label == '发给另一位家长的配对码', f'a previous invite lingered: {label}'
         dcode, draw = read_code(A)
         log('device pairing code', draw)
         close_sheet(A)
@@ -436,7 +438,7 @@ def run():
         A.wait_for_timeout(600)
         devs = [A.locator('.sync-device').nth(i).inner_text().replace('\n', ' ') for i in range(A.locator('.sync-device').count())]
         for d in devs: log('A device:', d)
-        assert any('妈妈的 iPad' in d and '我的设备' in d for d in devs), devs
+        assert any('妈妈的 iPad' in d for d in devs), devs
         assert any('爸爸的手机' in d for d in devs)
         A.screenshot(path='/tmp/e2e-family-3dev.png')
         close_sheet(A)

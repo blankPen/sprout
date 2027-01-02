@@ -291,14 +291,10 @@ export async function fetchFamily(session: FamilySession): Promise<FamilyRespons
   return api<FamilyResponse>('/family', { token: session.token });
 }
 
-export async function createInvite(session: FamilySession, kind: 'parent' | 'device'): Promise<{ code: string; expiresAt: number }> {
+export async function createInvite(session: FamilySession): Promise<{ code: string; expiresAt: number }> {
   const code = generatePairingCode();
   const { lookup, wrap } = await sealPairingKeyring(code, { keyEpoch: session.keyEpoch, keys: { ...session.keys } });
-  const body = {
-    ...(kind === 'device' ? { memberId: session.memberId } : { role: 'parent' }),
-    lookup,
-    wrap,
-  };
+  const body = { role: 'parent', lookup, wrap };
   const res = await api<{ expiresAt: number }>('/invites', { token: session.token, method: 'POST', body });
   return { code, expiresAt: res.expiresAt };
 }
