@@ -16,7 +16,6 @@ import type { GrowthState } from '../lib/storage';
 import { MetricTabs } from './MetricTabs';
 import { PercentileRuler } from './PercentileRuler';
 import { GrowthChart } from './GrowthChart';
-import { EmptyGlyph } from './BrandMark';
 
 interface Props {
   state: GrowthState;
@@ -40,6 +39,7 @@ export function HomeView({ state, metric, onMetricChange, freshKey }: Props) {
   const meta = METRIC_META[metric];
   const noun = SEX_NOUN[baby.gender];
   const latest = latestWithMetric(records, metric);
+  const displayValue = latest ? formatValue(latest.value) : '';
   const evaluation = latest
     ? evaluate(metric, baby.gender, ageInMonths(baby.birthDate, latest.record.date), latest.value)
     : null;
@@ -174,7 +174,7 @@ export function HomeView({ state, metric, onMetricChange, freshKey }: Props) {
   }
 
   return (
-    <div className="home" id="metric-panel" role="tabpanel" aria-labelledby={`tab-${metric}`}>
+    <div className="home" data-metric={metric} id="metric-panel" role="tabpanel" aria-labelledby={`tab-${metric}`}>
       <h1 className="sr-only">
         {baby.name}的成长：看看{meta.label}在同龄{noun}中的位置
       </h1>
@@ -191,59 +191,41 @@ export function HomeView({ state, metric, onMetricChange, freshKey }: Props) {
         onPointerCancel={(e) => endSwipe(e, true)}
       >
         {latest && evaluation ? (
-          evaluation.status === 'ok' ? (
-            <article className="standing" aria-label={`${meta.label}发育位置`}>
+          <article className={`standing${evaluation.status === 'ok' ? '' : ' standing--unrated'}`} aria-label={`${meta.label}测量值`}>
+            <div className="landscape">
               <p className="standing__when">
-                最近一次测量在 {formatDateCN(latest.record.date)}，当时{formatAge(baby.birthDate, latest.record.date)}
+                <span className="sr-only">最近一次测量在</span>
+                {formatDateCN(latest.record.date)} · {formatAge(baby.birthDate, latest.record.date)}
               </p>
-              <div className="standing__main">
-                <p className="standing__value">
-                  <span className="standing__number">{formatValue(latest.value)}</span>
-                  <span className="standing__unit">{meta.unit}</span>
+              <p className="standing__value">
+                <span className={displayValue.length > 5 ? 'standing__number is-long' : 'standing__number'}>
+                  {displayValue}
+                </span>
+                <span className="standing__unit">{meta.unit}</span>
+              </p>
+              {evaluation.status === 'ok' ? (
+                <p className="standing__verdict">
+                  在同龄{noun}中属于<strong>{LEVEL_META[evaluation.level].label}</strong>
                 </p>
-                <div
-                  className={`stamp${
-                    evaluation.percentileText.length >= 5 ? ' stamp--wide' : evaluation.percentileText.length === 4 ? ' stamp--decimal' : ''
-                  }`}
-                  role="img"
-                  aria-label={`约第 ${evaluation.percentileText} 百分位`}
-                >
-                  <span className="stamp__small" aria-hidden="true">
-                    约 · 百分位
-                  </span>
-                  <span className="stamp__number" aria-hidden="true">
-                    {evaluation.percentileText}
-                  </span>
-                </div>
-              </div>
-              <p className="standing__verdict">
-                在同龄{noun}中属于
-                <strong>{LEVEL_META[evaluation.level].label}</strong>
-              </p>
-              <PercentileRuler
-                percentile={evaluation.percentile}
-                percentileText={evaluation.percentileText}
-                level={evaluation.level}
-                metric={metric}
-                sexNoun={noun}
-              />
-              <p className="standing__delta">
-                <span className="standing__clause">{describeShare(evaluation)}，</span>
-                <span className="standing__clause">{describeMedianGap(evaluation)}。</span>
-              </p>
-            </article>
-          ) : (
-            <article className="standing standing--unrated" aria-label={`${meta.label}测量值`}>
-              <p className="standing__when">
-                最近一次测量在 {formatDateCN(latest.record.date)}，当时{formatAge(baby.birthDate, latest.record.date)}
-              </p>
-              <div className="standing__main">
-                <p className="standing__value">
-                  <span className="standing__number">{formatValue(latest.value)}</span>
-                  <span className="standing__unit">{meta.unit}</span>
+              ) : (
+                <p className="standing__verdict">这次测量超出参考标准的月龄范围</p>
+              )}
+            </div>
+            {evaluation.status === 'ok' ? (
+              <>
+                <PercentileRuler
+                  percentile={evaluation.percentile}
+                  percentileText={evaluation.percentileText}
+                  level={evaluation.level}
+                  metric={metric}
+                  sexNoun={noun}
+                />
+                <p className="standing__delta">
+                  <span className="standing__clause">{describeShare(evaluation)}，</span>
+                  <span className="standing__clause">{describeMedianGap(evaluation)}。</span>
                 </p>
-              </div>
-              <p className="standing__verdict standing__verdict--unrated">这次测量超出参考标准的月龄范围</p>
+              </>
+            ) : (
               <p className="standing__delta standing__delta--block">
                 {evaluation.status === 'out-of-range'
                   ? metric === 'head'
@@ -251,22 +233,19 @@ export function HomeView({ state, metric, onMetricChange, freshKey }: Props) {
                     : `${meta.label}标准表列到 6 岁 9 个月（${evaluation.coverage.max} 月龄），这次超出表格范围，只展示实测值，不延伸标准线，也不做百分位换算。`
                   : '测量日期早于出生日期，请检查这条记录的日期。'}
               </p>
-            </article>
-          )
+            )}
+          </article>
         ) : (
           <div className="empty-hero">
-            <EmptyGlyph />
-            <p className="empty-hero__title">
-              {records.length === 0 ? (
-                <>
-                  {baby.name}的{meta.label}，
-                  <br />
-                  还没有记录。
-                </>
-              ) : (
-                <>还没有{meta.label}记录。</>
-              )}
-            </p>
+            <div className="landscape">
+              <p className="empty-hero__title">
+                {records.length === 0 ? (
+                  <>{baby.name}的{meta.label}，<br />还没有记录。</>
+                ) : (
+                  <>还没有{meta.label}记录。</>
+                )}
+              </p>
+            </div>
             <p className="empty-hero__body">
               {records.length === 0
                 ? `量好以后点下面的「＋ 记一笔」，这里会标出${headWord}在同龄${noun}中的位置，曲线也会从这里长出来。`

@@ -1,4 +1,5 @@
 import type { SVGProps } from 'react';
+import type { Metric } from '../lib/standards';
 
 type IconProps = SVGProps<SVGSVGElement> & { size?: number };
 
@@ -26,24 +27,29 @@ export function PlusIcon(props: IconProps) {
   );
 }
 
-/** A rising growth curve with a small measured point. */
 export function GrowthIcon(props: IconProps) {
   return (
     <svg {...base(props)}>
-      <path d="M4.5 18.5c2.6-.2 4.1-1.4 5.1-3.6 1.1-2.5 1.5-5.8 3.2-7.2 1.4-1.1 3.1-.9 4.4.2" />
-      <circle cx="17.4" cy="8" r="1.9" fill="currentColor" stroke="none" />
-      <path d="M4.2 20h15.6" opacity=".35" />
+      <path d="M12 19q1-7-1-9M4 20q8-2 16 0" />
+      <path d="M12 14Q3 15 3 6q9 0 9 8m0-2q0-9 10-9-1 9-10 9Z" fill="var(--leaf-fill, none)" />
     </svg>
   );
 }
 
-/** A little bound ledger for the history tab. */
 export function LedgerIcon(props: IconProps) {
   return (
     <svg {...base(props)}>
-      <path d="M6.2 4.5h10.3a2 2 0 0 1 2 2v11a2 2 0 0 1-2 2H6.2z" />
-      <path d="M6.2 4.5v15" opacity=".55" />
-      <path d="M9.6 9h5.4M9.6 12.2h5.4M9.6 15.4h3.2" />
+      <path d="M3 4q5-1 9 2 4-3 9-2v15q-4-1-9 1-4-2-9-1Z" fill="var(--leaf-fill, none)" />
+      <path d="M12 6v14M6 9l3 .6M6 13l3 .6m6-4 3-.6m-3 4.6 3-.6" />
+    </svg>
+  );
+}
+
+export function SettingsIcon(props: IconProps) {
+  return (
+    <svg {...base(props)}>
+      <path d="m10 2-.7 2.4-2 1.2L5 5l-2 3.5L4.7 10v4L3 15.5 5 19l2.3-.6 2 1.2L10 22h4l.7-2.4 2-1.2 2.3.6 2-3.5-1.7-1.5v-4L21 8.5 19 5l-2.3.6-2-1.2L14 2Z" />
+      <circle cx="12" cy="12" r="3.4" />
     </svg>
   );
 }
@@ -122,6 +128,33 @@ export function CloudIcon(props: IconProps) {
     <svg {...base(props)}>
       <path d="M7.2 18.5h9.6a4 4 0 0 0 .7-7.94A5.8 5.8 0 0 0 6.4 9.3a4.65 4.65 0 0 0 .8 9.2Z" />
       <path d="M12 15.6V9.9m0 0-2.3 2.3M12 9.9l2.3 2.3" />
+    </svg>
+  );
+}
+
+/** The same three small ink drawings identify each measurement throughout the journal. */
+export function MeasureIcon({ metric }: { metric: Metric }) {
+  return (
+    <svg {...base({ size: 24, className: 'measure-icon', strokeWidth: 1.55, stroke: '#174532' })}>
+      {metric === 'height' ? (
+        <g transform="rotate(29 12 12)">
+          <rect x="7" y="2" width="10" height="20" rx="1.6" fill="#ffcf70" />
+          <path d="M7 6h5M7 9h3M7 12h5M7 15h3M7 18h5" />
+        </g>
+      ) : metric === 'weight' ? (
+        <>
+          <path d="M3 7Q3 4 6 4h12q3 0 3 3l-1 12q0 2-3 2H7q-3 0-3-2Z" fill="#b3d87b" />
+          <path d="M7 8q5-3 10 0l-2 5H9Z" fill="#fff9e4" />
+          <path d="m12 12 2-3" />
+        </>
+      ) : (
+        <>
+          <path d="M3 10c0-8 18-8 18 0v6c0 7-18 7-18 0Z" fill="#ffa887" />
+          <ellipse cx="12" cy="10" rx="9" ry="5" fill="#ffdebc" />
+          <ellipse cx="12" cy="10" rx="4" ry="2" fill="#fff8e7" />
+          <path d="M7 15v2m4-2v3m4-3v2m3-3v2" />
+        </>
+      )}
     </svg>
   );
 }

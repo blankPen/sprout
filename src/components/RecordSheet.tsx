@@ -1,3 +1,4 @@
+import { MeasureIcon } from './Icons';
 import { useState } from 'react';
 import type { FormEvent } from 'react';
 import { METRICS, METRIC_META } from '../lib/standards';
@@ -318,6 +319,7 @@ export function RecordSheet({ state, today, recordId, initialDate, onClose, onSa
               return (
                 <div key={k} className={`measure-row${warned ? ' has-warning' : ''}${invalid ? ' has-error' : ''}`}>
                   <label htmlFor={`measure-${k}`} className="measure-row__label">
+                    <MeasureIcon metric={k} />
                     {meta.label}
                     {k === 'head' && <span className="measure-row__optional">选填</span>}
                     <span className="sr-only">（{meta.unit === 'cm' ? '厘米' : '千克'}）</span>

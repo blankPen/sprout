@@ -1,0 +1,35 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 154" fill="none" stroke-linejoin="round" stroke-linecap="round">
+  <defs>
+    <path id="cloud" d="M0 0q1-8 10-8c2-21 27-20 31-5q14 0 13 13Z" fill="#fff2d6"/>
+    <path id="bird" d="M0 0q5 0 8 4 1-6 7-7" stroke="#ffdf87" stroke-width="1.9"/>
+    <g id="fir">
+      <path d="M0 0v-12" stroke="#203e29" stroke-width="2"/>
+      <path d="M-9-4l5-11h-3l5-12h-2l5-13 5 14H4l4 11H5L10-5Z" fill="currentColor"/>
+    </g>
+  </defs>
+  <use href="#cloud" transform="translate(54 44) scale(.8)"/>
+  <use href="#cloud" transform="translate(147 67) scale(1.2)"/>
+  <use href="#cloud" transform="translate(166 26) scale(.5)"/>
+  <use href="#bird" x="33" y="66"/><use href="#bird" x="61" y="71"/>
+  <path d="M7 154l51-62 18 13 24-27 29 39 47-41 24 19v59" fill="#69ae82"/>
+  <path d="m86 94 14-16 12 16-10-4-3 6-5-6zm78-8 12-10 12 10-7-2-4 5-6-6z" fill="#fffad8"/>
+  <path d="M21 154Q51 84 128 112l72-17v59" fill="#93c958"/>
+  <path d="M74 154q46-56 126-58v58" fill="#d5d769"/>
+  <path d="M47 154q25-55 113-22l40-5v27" fill="#498e55"/>
+  <use href="#fir" transform="translate(183 115) scale(.87)" color="#2a6854"/>
+  <use href="#fir" transform="translate(167 123) scale(.65)" color="#41864a"/>
+  <path d="M81 154q75-42 119-39v39" fill="#235e3b"/>
+  <use href="#fir" x="85" y="139" color="#275c34"/><use href="#fir" transform="translate(63 142) scale(.67)" color="#183e31"/>
+  <path d="M25 154q39-29 86-16t89-10v26" fill="#0a432e"/>
+  <g transform="rotate(8 131 52)" stroke="#263f30" stroke-width="1.7">
+    <path d="M123 74l2 13h12l2-13" stroke="#f9d18d"/>
+    <path d="M122 76c-10-12-22-22-22-37 0-40 62-41 62 0 0 14-12 27-22 37z" fill="#ff7858"/>
+    <path d="M126 76c-13-26-25-52 4-67 30 6 21 39 6 67Z" fill="#ffda76"/>
+    <path d="M129 76q-11-50 1-67 13 12 3 67Z" fill="#fff3d7" stroke="none"/>
+    <path d="M101 46q3 7 15 0 6 9 15 1 11 9 16-2 8 8 14 0"/>
+    <path d="M121 85h20l-3 12h-14zm1-13h18v5h-18z" fill="#f9ba60"/>
+    <path d="M131 26q-12-2-12-11 10 0 12 11 0-10 12-11 0 10-12 11v7" fill="#a0d45b"/>
+  </g>
+  <path d="M95 120l4-6m-8 4-2-6m53 26 4-7m-10 8-2-6m50 7 1-5" stroke="#c7e46c" stroke-width="2"/>
+  <g fill="#ffb348"><circle cx="112" cy="131" r="2"/><circle cx="120" cy="134" r="3"/><circle cx="156" cy="126" r="3"/><circle cx="166" cy="119" r="2"/><circle cx="74" cy="144" r="2.5"/></g>
+</svg>

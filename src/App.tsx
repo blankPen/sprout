@@ -27,7 +27,7 @@ import { getLibrary, saveLibrary } from './lib/repo';
 import { clearLocalSiteData } from './lib/reset';
 import { useFamilySync } from './hooks/useFamilySync';
 import { BrandMark } from './components/BrandMark';
-import { GrowthIcon, LedgerIcon, PlusIcon, CheckIcon, ChevronDownIcon, CloudIcon } from './components/Icons';
+import { GrowthIcon, LedgerIcon, PlusIcon, CheckIcon, ChevronDownIcon, CloudIcon, SettingsIcon } from './components/Icons';
 import { HomeView } from './components/HomeView';
 import { HistoryView } from './components/HistoryView';
 import { RecordSheet } from './components/RecordSheet';
@@ -489,7 +489,7 @@ export default function App() {
               aria-label={`打开${baby.name}的档案与设置`}
               onClick={() => setSettingsOpen(true)}
             >
-              <span aria-hidden="true">{baby.name.slice(0, 1)}</span>
+              <SettingsIcon size={21} />
             </button>
           </div>
         </header>

@@ -4,7 +4,7 @@ import { formatAge, formatMonthDayCN, parseISODate, weekdayCN } from '../lib/age
 import { formatDelta, formatValue } from '../lib/format';
 import type { GrowthRecord, GrowthState } from '../lib/storage';
 import { EmptyGlyph } from './BrandMark';
-import { ChevronRightIcon, PlusIcon } from './Icons';
+import { ChevronRightIcon, MeasureIcon, PlusIcon } from './Icons';
 
 interface Props {
   state: GrowthState;
@@ -143,7 +143,10 @@ export function HistoryView({ state, onEdit, onCreate }: Props) {
                             }
                             return (
                               <span key={k} className={`entry__metric${has ? '' : ' is-missing'}`}>
-                                <span className="entry__metric-label">{meta.label}</span>
+                                <span className="entry__metric-label">
+                                  <MeasureIcon metric={k} />
+                                  {meta.label}
+                                </span>
                                 <span className="entry__metric-value">
                                   {has ? (
                                     <>

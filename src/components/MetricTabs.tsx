@@ -1,3 +1,4 @@
+import { MeasureIcon } from './Icons';
 import { useRef } from 'react';
 import type { CSSProperties } from 'react';
 import { METRICS, METRIC_META } from '../lib/standards';
@@ -12,7 +13,7 @@ interface Props {
   onChange: (m: Metric) => void;
 }
 
-/** Three quiet ledger columns; the active one is marked with a coral rule. */
+/** Three measurements share one sliding ink underline. */
 export function MetricTabs({ records, value, onChange }: Props) {
   const refs = useRef<Record<string, HTMLButtonElement | null>>({});
 
@@ -54,6 +55,7 @@ export function MetricTabs({ records, value, onChange }: Props) {
             onKeyDown={(e) => onKeyDown(e, i)}
           >
             <span className="metric-tab__name">
+              <MeasureIcon metric={m} />
               {meta.label}
               {latest && (
                 <span className="metric-tab__when" title={`最近一次测量：${latest.record.date}`}>

@@ -31,7 +31,7 @@ interface PlotPoint {
 
 const VB_W = 360;
 /** Phones use a shorter viewBox so the whole home view can fit on one screen. */
-const COMPACT_QUERY = '(max-width: 520px)';
+const COMPACT_QUERY = '(max-width: 520px), (max-width: 979px) and (max-height: 1079px)';
 const CHART_ROOMY = { h: 276, m: { top: 18, right: 32, bottom: 30, left: 38 } };
 const CHART_COMPACT = { h: 220, m: { top: 12, right: 32, bottom: 22, left: 38 } };
 /** Fullscreen chart: the viewBox is fitted to the canvas, keeping type and strokes readable. */
@@ -539,16 +539,13 @@ export function GrowthChart({ metric, baby, records }: Props) {
       <header className="chart-card__head">
         <div>
           <h2 className="chart-title" id="chart-title">
-            {meta.label}曲线
+            {meta.label}曲线 <span className="chart-unit" aria-hidden="true">{meta.unit}</span>
           </h2>
           <p className="chart-subtitle">
             {noun} · {rangeLabel}
           </p>
         </div>
         <div className="chart-card__tools">
-          <span className="chart-unit" aria-hidden="true">
-            {meta.unit}
-          </span>
           <button
             type="button"
             ref={fsBtnRef}
@@ -586,7 +583,7 @@ export function GrowthChart({ metric, baby, records }: Props) {
           viewBox={`0 0 ${vbW} ${vbH}`}
           role="img"
           aria-roledescription="可交互折线图"
-          aria-label={`${baby.name}的${meta.label}生长曲线，横轴从出生到 ${endYears} 岁，背景色带和七条线是官方百分位 P3 到 P97 的参考范围。${points.length ? '在图上左右滑动可以逐条查看测量点；双击图表可以全屏；聚焦后也可用左右方向键逐个查看，或者展开下方的数据表。' : '还没有测量点。双击图表可以全屏。'}`}
+          aria-label={`${baby.name}的${meta.label}生长曲线，横轴从出生到 ${endYears} 岁，背景色带和七条线是官方百分位 P3 到 P97 的参考范围。${points.length ? '在图上左右滑动可以逐条查看测量点；双击图表可以全屏；聚焦后也可用左右方向键逐个查看，或者展开数据表。' : '还没有测量点。双击图表可以全屏。'}`}
           tabIndex={points.length ? 0 : -1}
           onPointerDown={onPointerDown}
           onPointerMove={onPointerMove}
@@ -747,7 +744,15 @@ export function GrowthChart({ metric, baby, records }: Props) {
       </p>
 
       {points.length > 0 && (
-        <details className="chart-data">
+        <details
+          className="chart-data"
+          onToggle={(event) => {
+            // The summary sits by the chart title. Keep it reachable while revealing the first rows.
+            if (event.currentTarget.open) {
+              cardRef.current?.scrollIntoView({ block: 'start', behavior: 'instant' });
+            }
+          }}
+        >
           <summary>查看数据表</summary>
           <div className="chart-data__scroll">
             <table>

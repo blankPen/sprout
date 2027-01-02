@@ -1,0 +1,63 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 154" fill="none" stroke-linecap="round" stroke-linejoin="round">
+  <defs>
+    <path id="star" d="M0-5Q.4-.6 4 0Q.3.5 0 5Q-.6.6-4 0Q-.5-.6 0-5" fill="#fff6c3"/>
+    <g id="poplar">
+      <path d="M0 1C-15 0-9-29-5-42Q1-60 6-41C10-23 15-1 0 1" fill="currentColor"/>
+      <path d="M0 10Q-2-16 1-36M0-12L-5-21M0-20L5-28" stroke="#103f32" stroke-width="1.4"/>
+    </g>
+    <g id="daisy">
+      <path d="M0 0q-1 5 1 15M0 8q-5-1-5-5 4 1 5 5m0 3q2-6 6-6-1 4-6 6" fill="#a5ce64" stroke="#a5ce64"/>
+      <path d="M0 0C-6-6 3-7 1-1 5-7 8 0 2 0 8 4 2 7 1 1-2 8-6 3-1 1-8 2-7-5 0 0" fill="#fff6d6"/>
+      <circle r="1.6" fill="#efaf43"/>
+    </g>
+    <g id="grass" stroke="currentColor" stroke-width="1.4">
+      <path d="M0 0l-3-5m5 4v-7m2 8 3-4"/>
+    </g>
+  </defs>
+  <!-- A moon over a cottage, printed in the colours of the sprout. -->
+  <path d="M125 12c-8 16 6 26 18 21-6 13-26 12-30-2-2-9 2-16 12-19" fill="#ffda85"/>
+  <g fill="#ffedb5">
+    <circle cx="50" cy="14" r="1"/><circle cx="135" cy="25" r="1.2"/><circle cx="82" cy="43" r="1.3"/>
+    <circle cx="186" cy="32" r="1"/><circle cx="94" cy="18" r="1"/><circle cx="155" cy="54" r="1.4"/>
+    <circle cx="47" cy="72" r=".9"/><circle cx="109" cy="59" r=".9"/><circle cx="23" cy="39" r=".7"/>
+  </g>
+  <use href="#star" x="64" y="29"/><use href="#star" x="167" y="19"/><use href="#star" x="67" y="63"/>
+  <use href="#star" transform="translate(35 55) scale(.6)"/><use href="#star" transform="translate(98 39) scale(.55)"/>
+  <path d="M24 123Q63 79 99 90C148 105 161 60 200 49V154H24" fill="#348267"/>
+  <path d="M34 128Q94 72 142 83L200 96V154H34" fill="#76a95f"/>
+  <path d="M156 95Q177 77 203 78M166 99Q187 84 210 85" stroke="#aacf78"/>
+  <use href="#poplar" transform="translate(180 82) scale(.72)" color="#133f35"/>
+  <use href="#poplar" transform="translate(167 87) scale(.55)" color="#b0cd6b"/>
+  <path d="M130 64v-9h5v10" fill="#ffdb9a"/>
+  <path d="M103 94V75l12-14 13 11v22z" fill="#fff0bc"/>
+  <path d="M126 74h25v22l-25-2" fill="#e9b968"/>
+  <path d="M99 76l15-19 26 1 15 18-29-1-11-14-12 15Z" fill="#ff7856" stroke="#613e29" stroke-width="1.3"/>
+  <path d="M122 60l9 12m-2-11 8 11m-3-11 9 11" stroke="#b8442f"/>
+  <path d="M111 94V82q4-6 8 0v12" fill="#824127"/>
+  <path d="M115 70v4m17 7h5v6h-5zm10 0h5v6h-5z" stroke="#6b492c" stroke-width="2" fill="#ffe386"/>
+  <path d="M132 51c-3-6 10-4 8-10" stroke="#fff6d6" stroke-opacity=".68" stroke-width="2"/>
+  <path d="M5 154Q58 79 141 95Q179 100 201 119V154" fill="#a7ce5c"/>
+  <path d="M115 94Q152 100 126 108T108 121Q101 117 120 110T115 94" fill="#ffeba4"/>
+  <use href="#poplar" transform="translate(82 99) scale(.83)" color="#164f39"/>
+  <use href="#poplar" transform="translate(96 95) scale(.54)" color="#538f43"/>
+  <path d="M0 155Q49 99 104 115T200 132V155" fill="#377e44"/>
+  <path d="M46 155C106 125 149 123 201 88V155" fill="#1a5f40"/>
+  <path d="M77 155Q121 133 150 140T202 113V155" fill="#0a4232"/>
+  <path d="M148 127q-3-20 7-40" stroke="#123929" stroke-width="2"/>
+  <path d="M154 96Q135 92 137 78q15 0 17 18m0-2q2-18 19-18-3 15-19 18" fill="#bfe85a" stroke="#143e28" stroke-width="1.5"/>
+  <path d="M144 85l10 11 10-13" stroke="#365e33"/>
+  <g color="#ffe4a1">
+    <use href="#grass" x="66" y="109"/><use href="#grass" x="101" y="104"/>
+    <use href="#grass" x="141" y="106"/>
+  </g>
+  <g color="#71a950">
+    <use href="#grass" x="67" y="133"/><use href="#grass" x="167" y="134"/><use href="#grass" x="192" y="115"/>
+    <use href="#grass" x="144" y="153"/><use href="#grass" x="104" y="142"/>
+  </g>
+  <use href="#daisy" transform="translate(83 118) rotate(12) scale(.8)"/>
+  <use href="#daisy" transform="translate(182 116) rotate(-8) scale(1.2)"/>
+  <use href="#daisy" transform="translate(171 125) rotate(-18) scale(.72)"/>
+  <use href="#daisy" transform="translate(120 135) rotate(-20)"/>
+  <use href="#daisy" transform="translate(131 142) rotate(12) scale(.75)"/>
+  <g fill="#ff926e"><circle cx="52" cy="136" r="2.4"/><circle cx="45" cy="142" r="1.7"/><circle cx="155" cy="134" r="2.3"/><circle cx="194" cy="129" r="3"/></g>
+</svg>

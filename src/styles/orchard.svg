@@ -1,0 +1,40 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 154" fill="none" stroke-linecap="round" stroke-linejoin="round">
+  <defs>
+    <g id="fruit">
+      <circle r="6.5" fill="#ff9652" stroke="#273f27"/>
+      <path d="M-4 0q0-2 2-3" stroke="#ffe8a1" stroke-width="1.5"/>
+      <path d="M0-5q2-6 8-5-1 6-8 5" fill="#075136" stroke="#254632"/>
+    </g>
+    <path id="leaf" d="M0 0q0-8 8-9Q8-2 0 0" fill="#f2e77a"/>
+    <g id="flower">
+      <path d="M0 10Q2 5 0-1M1 6l-5-3" stroke="#add768" stroke-width="2"/>
+      <path d="M0 0C-6-6 3-7 1-1 5-7 8 0 2 0 8 4 2 7 1 1-2 8-6 3-1 1-8 2-7-5 0 0" fill="#fff4bb"/>
+      <circle r="1.5" fill="#f49748"/>
+    </g>
+  </defs>
+  <g stroke="#ffdf77" stroke-width="1.8">
+    <circle cx="85" cy="33" r="12" fill="#ffcd64"/>
+    <path d="M85 12v4m0 34v3M64 33h4m33 0h4M70 18l3 3m24 24 3 3m-30 0 3-3m24-24 3-3"/>
+  </g>
+  <path d="M27 53q1-6 8-6c-1-15 19-16 21-4q8-1 10 8zm132-33q2-4 7-3 5-14 16-3 6 0 7 6z" fill="#ffefd0"/>
+  <path d="M55 69q5-1 8 3 0-5 6-6m6-8q4 0 6 3 2-5 6-5" stroke="#ffeac1" stroke-width="1.8"/>
+  <path d="M11 154q41-83 107-67t82-21v88" fill="#42895b"/>
+  <path d="M26 154q52-35 112-53t62-21v74" fill="#c6d86a"/>
+  <path d="M100 143q30-24 100-52m-71 56q27-26 73-43" stroke="#e9ed89" stroke-width="3"/>
+  <path d="M26 154q80-68 176-25v25" fill="#75ad48"/>
+  <path d="M114 86Q88 90 95 67q-10-13 6-20 2-20 24-15 16-20 32-2 24-2 23 20 20 21-2 33c0 15-24 17-34 9q-26 11-30-6" fill="#97ce56" stroke="#173827" stroke-width="1.7"/>
+  <path d="M97 76q9 2 14-9 11 12 22 2 14 8 23-5 9 7 16-3 8 2 11-3 9 16-6 24-3 15-31 8-22 11-31-6-14 4-18-8" fill="#50933e"/>
+  <path d="M128 113q10-22 6-33l-20-17 22 10-1-23 6 28 26-21-23 29q-2 17 2 28z" fill="#9b6136" stroke="#303c23" stroke-width="1.8"/>
+  <use href="#fruit" x="108" y="58"/><use href="#fruit" x="122" y="45"/>
+  <use href="#fruit" x="148" y="38"/><use href="#fruit" x="165" y="53"/>
+  <use href="#fruit" x="148" y="64"/><use href="#fruit" x="120" y="78"/><use href="#fruit" x="171" y="79"/>
+  <use href="#leaf" x="127" y="60"/><use href="#leaf" x="151" y="53"/><use href="#leaf" x="107" y="44"/>
+  <path d="M0 154q42-57 120-28 31 13 80-7v35" fill="#307748"/>
+  <path d="M82 154q51-8 118-44v44" fill="#0d4935"/>
+  <path d="m97 114 4 17 22 1 5-18" fill="#f6c765" stroke="#443920" stroke-width="2"/>
+  <use href="#fruit" x="105" y="112"/><use href="#fruit" x="118" y="110"/>
+  <path d="m95 114 33-1v5H96zm7 9h21m-20 4h20" fill="#ffdb7c" stroke="#634424" stroke-width="1.6"/>
+  <use href="#flower" x="74" y="125"/><use href="#flower" x="86" y="132"/><use href="#flower" x="157" y="131"/>
+  <use href="#flower" x="184" y="119"/><use href="#flower" x="172" y="139"/>
+  <path d="M52 142l-2-6m6 4 3-5m4 14v-4m71-26 1-4m3 4 3-4m1 30 3-6m-7 6-2-4m53-2 1-5" stroke="#b8db62" stroke-width="2"/>
+</svg>

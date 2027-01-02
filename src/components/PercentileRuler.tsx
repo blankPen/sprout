@@ -34,8 +34,8 @@ export function PercentileRuler({ percentile, percentileText, level, metric, sex
 
   return (
     <div className="ruler" role="img" aria-label={label} style={{ '--pos': `${pos}%` } as CSSProperties}>
-      <span className="ruler__value" aria-hidden="true">
-        {percentileText}%
+      <span className="ruler__value stamp" aria-hidden="true">
+        约第 <span className="stamp__number">{percentileText}</span> 百分位
       </span>
       <div className="ruler__track" aria-hidden="true">
         <span className="ruler__band ruler__band--low" />
