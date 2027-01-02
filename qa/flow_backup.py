@@ -28,12 +28,11 @@ def run():
         assert len(L0['profiles']) == 1 and len(L0['profiles'][0]['records']) == 8, L0
         open_settings(pg)
         pg.screenshot(path='/tmp/json-settings.png')
-        # first .export-btn is still CSV
-        with pg.expect_download() as d1:
-            pg.locator('dialog[open] .export-btn').first.click()
-        dl1 = d1.value
-        print('first export:', dl1.suggested_filename)
-        assert dl1.suggested_filename.endswith('.csv')
+        # CSV backup UI is gone: JSON is the only backup format in settings
+        sheet_text = pg.inner_text('dialog[open] .sheet__scroll')
+        assert 'CSV' not in sheet_text and 'csv' not in sheet_text, sheet_text
+        assert 'JSON' in sheet_text, sheet_text
+        assert pg.locator('dialog[open] .file-btn').count() == 1, pg.locator('dialog[open] .file-btn').count()
         # JSON export
         with pg.expect_download() as d2:
             pg.locator('dialog[open] .json-btn:has-text("导出 JSON 备份")').click()

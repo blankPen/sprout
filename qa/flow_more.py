@@ -56,15 +56,14 @@ with sync_playwright() as p:
     # --- scroll to settings export
     pg.wait_for_timeout(2500)
     pg.click('.avatar-btn'); pg.wait_for_timeout(500)
-    pg.locator('dialog[open] .export-btn:not(.json-btn)').first.scroll_into_view_if_needed(); pg.wait_for_timeout(300)
+    pg.locator('dialog[open] .json-btn:has-text("导出 JSON 备份")').scroll_into_view_if_needed(); pg.wait_for_timeout(300)
     shot(pg,'sheet-settings-export.png')
     with pg.expect_download() as dl:
-        pg.click('dialog[open] .export-btn:not(.json-btn) >> nth=0')
+        pg.click('dialog[open] .json-btn:has-text("导出 JSON 备份")')
     d=dl.value
-    path=os.path.join(SHOTS,'export-check.csv'); d.save_as(path)
-    raw=open(path,'rb').read()
-    print('X1 filename:', d.suggested_filename, '| BOM:', raw[:3]==b'\xef\xbb\xbf', '| CRLF:', b'\r\n' in raw)
-    print(raw.decode('utf-8-sig'))
+    path=os.path.join(SHOTS,'export-check.json'); d.save_as(path)
+    data=json.load(open(path, encoding='utf-8'))
+    print('X1 filename:', d.suggested_filename, '| format:', data.get('format'), '| records:', data['summary']['recordCount'])
     pg.wait_for_timeout(300)
     print('  toast:', pg.inner_text('.toast'))
     print('errs', pg.errs)

@@ -277,7 +277,7 @@ def main():
                 hiddenInputs: Array.from(document.querySelectorAll('dialog[open] input[type=file]')).filter((i) => i.closest('.sr-only') || i.getAttribute('aria-hidden') === 'true').length,
               };
             })""")
-            check('W36 two visible native file inputs (CSV + JSON)', len(file_probe) == 2 and '从 CSV 导入' in file_probe[0]['label'] and '从 JSON 备份恢复' in file_probe[1]['label'], file_probe)
+            check('W36 one visible native file input (JSON restore)', len(file_probe) == 1 and '从 JSON 备份恢复' in file_probe[0]['label'] and 'CSV' not in pg.inner_text('dialog[open] .sheet__scroll'), file_probe)
             check('W37 the native input covers its button face and receives the tap',
                   all(f['covers'] and f['hitIsInput'] for f in file_probe) and all(f['hiddenInputs'] == 0 for f in file_probe), file_probe)
             pg.locator('.settings-star').scroll_into_view_if_needed()
@@ -288,7 +288,7 @@ def main():
             check('W38 tapping 从 JSON 备份恢复 opens the file chooser', fc.value is not None)
             fc.value.set_files([])
             order = pg.evaluate("() => Array.from(document.querySelectorAll('dialog[open] input[type=file]')).map(i => i.getAttribute('accept'))")
-            check('W39 CSV input comes before JSON input', order[0].startswith('.csv') and order[1].startswith('.json'), order)
+            check('W39 CSV input is gone, only JSON restore remains', len(order) == 1 and order[0].startswith('.json'), order)
             pg.click('dialog[open] .sheet__close')
             pg.wait_for_timeout(450)
 

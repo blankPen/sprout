@@ -17,7 +17,6 @@ import {
   switchProfile,
   updateBaby,
 } from './storage';
-import { buildCsv, csvFilename } from './export';
 import {
   ageInMonths,
   completedAge,
@@ -260,23 +259,6 @@ describe('records', () => {
     expect(s.records).toHaveLength(1);
     expect(() => updateBaby(s, { name: '小满', gender: 'boys', birthDate: '2027-01-01' })).toThrow(/早于/);
     expect(() => updateBaby(s, { name: '  ', gender: 'boys', birthDate: '2022-05-01' })).toThrow(/小名/);
-  });
-});
-
-describe('CSV export', () => {
-  it('is UTF-8 BOM, Chinese-safe, blank for missing values and in date order', () => {
-    let s = defaultState();
-    s = saveRecord(s, { date: '2026-12-19', height: 108.4, weight: 17.6, head: 50.2 }, NOW, () => 'b').state;
-    s = saveRecord(s, { date: '2026-01-10', weight: 17.1 }, '2026-01-10T08:00:00Z', () => 'a').state;
-    const csv = buildCsv(s);
-    expect(csv.charCodeAt(0)).toBe(0xfeff);
-    const lines = csv.slice(1).trimEnd().split('\r\n');
-    expect(lines).toEqual([
-      '日期,年龄,月龄（月）,身高（cm）,体重（kg）,头围（cm）',
-      '2026-01-10,2岁,24.3,,17.1,',
-      '2026-12-19,2岁11个月,35.6,108.4,17.6,50.2',
-    ]);
-    expect(csvFilename(s, '2027-01-01')).toBe('小芽的成长记录-2027-01-01.csv');
   });
 });
 

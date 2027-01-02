@@ -4,14 +4,6 @@ import type { Sex } from '../lib/standards';
 import { formatAge, formatDateTimeCN } from '../lib/age';
 import { coverage } from '../lib/standards';
 import type { GrowthState } from '../lib/storage';
-import {
-  CsvFormatError,
-  MAX_CSV_BYTES,
-  applyCsvRows,
-  decodeCsvBytes,
-  parseGrowthCsv,
-} from '../lib/csvImport';
-import type { CsvProblem, CsvRow } from '../lib/csvImport';
 import { MAX_BACKUP_BYTES, parseBackupFile } from '../lib/backup';
 import type { BackupFile } from '../lib/backup';
 import type { SaveResult } from './RecordSheet';
@@ -19,29 +11,6 @@ import { Sheet } from './Sheet';
 import { BabyFields } from './BabyFields';
 import { ChevronRightIcon, CloudIcon, DownloadIcon, GithubIcon, StarIcon, UploadIcon } from './Icons';
 import { APP_NAME, APP_REPO_URL } from '../lib/brand';
-
-export type ImportResult =
-  | { ok: true; created: number; updated: number; unchanged: number }
-  | { ok: false; message: string };
-
-type ImportView =
-  | {
-      phase: 'review';
-      fileName: string;
-      rows: CsvRow[];
-      problems: CsvProblem[];
-      created: number;
-      updated: number;
-      unchanged: number;
-    }
-  | {
-      phase: 'done';
-      fileName: string;
-      problems: CsvProblem[];
-      created: number;
-      updated: number;
-      unchanged: number;
-    };
 
 interface Props {
   state: GrowthState;
@@ -55,23 +24,9 @@ interface Props {
   onSaveBaby: (patch: { name: string; gender: Sex; birthDate: string }) => SaveResult;
   onDeleteProfile: () => SaveResult;
   onOpenSync: () => void;
-  onExport: () => void;
-  onImport: (rows: CsvRow[]) => ImportResult;
   onExportJson: () => void;
   onRestoreBackup: (file: BackupFile) => SaveResult;
   onClearLocalCache: () => Promise<SaveResult>;
-}
-
-function librarySummary(profileCount: number, currentRecords: number): string {
-  return profileCount > 1 ? `${profileCount} 个宝宝档案与记录（当前宝宝 ${currentRecords} 条）` : `当前宝宝的 ${currentRecords} 条记录`;
-}
-
-function countText(created: number, updated: number, unchanged: number): string {
-  const parts: string[] = [];
-  if (created > 0) parts.push(`新增 ${created} 条`);
-  if (updated > 0) parts.push(`更新 ${updated} 天已有记录`);
-  if (unchanged > 0) parts.push(`${unchanged} 条不变`);
-  return parts.join('、');
 }
 
 export function SettingsSheet({
@@ -85,8 +40,6 @@ export function SettingsSheet({
   onSaveBaby,
   onDeleteProfile,
   onOpenSync,
-  onExport,
-  onImport,
   onExportJson,
   onRestoreBackup,
   onClearLocalCache,
@@ -97,8 +50,6 @@ export function SettingsSheet({
   const [birthDate, setBirthDate] = useState(baby.birthDate);
   const [error, setError] = useState<string | null>(null);
   const [confirmingDelete, setConfirmingDelete] = useState(false);
-  const [importView, setImportView] = useState<ImportView | null>(null);
-  const [importError, setImportError] = useState<string | null>(null);
   const [jsonPreview, setJsonPreview] = useState<{ fileName: string; file: BackupFile } | null>(null);
   const [jsonError, setJsonError] = useState<string | null>(null);
   const [clearStep, setClearStep] = useState<0 | 1>(0);
@@ -152,71 +103,6 @@ export function SettingsSheet({
     }
     setJsonError(null);
     setJsonPreview(null);
-  }
-
-  async function handleImportFile(e: ChangeEvent<HTMLInputElement>) {
-    const file = e.target.files?.[0];
-    // Reset so picking the same file again still fires a change event.
-    e.target.value = '';
-    if (!file) return;
-    setImportError(null);
-    setImportView(null);
-    if (file.size === 0) {
-      setImportError('这个文件是空的，没有内容可以导入。');
-      return;
-    }
-    if (file.size > MAX_CSV_BYTES) {
-      setImportError('文件太大了（超过 2 MB），请确认选的是小芽日记导出的 CSV 备份。');
-      return;
-    }
-    try {
-      const text = decodeCsvBytes(await file.arrayBuffer());
-      const parsed = parseGrowthCsv(text, { birthDate: baby.birthDate, today });
-      // Dry-run the merge purely to show what would change before asking.
-      const preview = applyCsvRows(state, parsed.rows);
-      setImportView({
-        phase: 'review',
-        fileName: file.name,
-        rows: parsed.rows,
-        problems: parsed.problems,
-        created: preview.created,
-        updated: preview.updated,
-        unchanged: preview.unchanged,
-      });
-    } catch (err) {
-      setImportError(err instanceof CsvFormatError ? err.message : '这个文件没能读出来，请确认它是 CSV 文本文件后再试。');
-    }
-  }
-
-  function confirmImport() {
-    if (!importView || importView.phase !== 'review') return;
-    const result = onImport(importView.rows);
-    if (!result.ok) {
-      setImportError(result.message);
-      return;
-    }
-    setImportError(null);
-    setImportView({
-      phase: 'done',
-      fileName: importView.fileName,
-      problems: importView.problems,
-      created: result.created,
-      updated: result.updated,
-      unchanged: result.unchanged,
-    });
-  }
-
-  function renderProblems(problems: CsvProblem[]) {
-    if (problems.length === 0) return null;
-    const shown = problems.slice(0, 6);
-    return (
-      <ul className="import-problems" aria-label="没有导入的行">
-        {shown.map((p, i) => (
-          <li key={`${p.line}-${i}`}>第 {p.line} 行：{p.message}</li>
-        ))}
-        {problems.length > shown.length && <li>…还有 {problems.length - shown.length} 行没有导入</li>}
-      </ul>
-    );
   }
 
   function submit(e: FormEvent) {
@@ -345,92 +231,14 @@ export function SettingsSheet({
           <p>
             记录先保存在这台设备的浏览器（IndexedDB）里，离线也能记。创建一个家庭并邀请家人加入后，每次改动都会先在本机加密再增量同步给家人的设备；服务器只保存密文，看不到内容。换手机时用配对码加入，就能把全部档案同步过来。
           </p>
-          <button type="button" className="btn btn--outline export-btn" onClick={onExport} disabled={records.length === 0}>
-            <DownloadIcon size={19} />
-            导出 CSV 备份
-          </button>
           <p className="about-block__small">
-            {records.length > 0
-              ? `这里只导出 ${baby.name} 当前的 ${records.length} 条记录，可用 Excel、WPS 或 Numbers 打开。`
-              : '有了第一条记录之后，就可以导出备份了。'}
+            换手机、换浏览器或想留一份底稿时，用下面的 JSON 备份导出全部档案；恢复时会先校验并预览，确认后才覆盖当前档案。
           </p>
-
-          <label className="btn btn--outline export-btn file-btn">
-            <UploadIcon size={19} />
-            <span>从 CSV 导入</span>
-            <input
-              type="file"
-              accept=".csv,text/csv,text/plain"
-              className="file-btn__input"
-              aria-label="从 CSV 导入：选择 CSV 文件"
-              onChange={handleImportFile}
-            />
-          </label>
-          <p className="about-block__small">
-            导入到 {baby.name} 的档案里：可以是小芽日记导出的 CSV，也可以是自己用 Excel、WPS 或 Numbers 整理的表。第一行要有「日期」，以及「身高（cm）」「体重（kg）」「头围（cm）」中至少一列；同一天只保留一条，CSV 里列出的数值会覆盖原值，不会删除其他记录。
-          </p>
-
-          {importError && (
-            <p className="form-note form-note--error" role="alert">
-              {importError}
-            </p>
-          )}
-
-          {importView?.phase === 'review' && (
-            <div className="import-panel" role="status" aria-live="polite">
-              <p className="import-panel__title">
-                {importView.rows.length > 0
-                  ? `从《${importView.fileName}》导入 ${importView.rows.length} 条记录？`
-                  : `《${importView.fileName}》里没有可以导入的记录`}
-              </p>
-              <p className="import-panel__desc">
-                {importView.created > 0 || importView.updated > 0
-                  ? `确认后会${countText(importView.created, importView.updated, importView.unchanged)}。`
-                  : importView.rows.length > 0
-                    ? '这些记录和现有的完全一样，不需要改动。'
-                    : '文件里只有表头或没有有效的数值行。'}
-                {importView.problems.length > 0 && `另有 ${importView.problems.length} 行有问题，不会导入。`}
-              </p>
-              {renderProblems(importView.problems)}
-              <div className={`import-panel__actions${importView.rows.length === 0 ? ' import-panel__actions--single' : ''}`}>
-                {importView.rows.length > 0 ? (
-                  <>
-                    <button type="button" className="btn btn--ghost" onClick={() => setImportView(null)} autoFocus>
-                      取消
-                    </button>
-                    <button type="button" className="btn btn--primary" onClick={confirmImport}>
-                      确认导入
-                    </button>
-                  </>
-                ) : (
-                  <button type="button" className="btn btn--ghost" onClick={() => setImportView(null)} autoFocus>
-                    知道了
-                  </button>
-                )}
-              </div>
-            </div>
-          )}
-
-          {importView?.phase === 'done' && (
-            <div className="import-panel import-panel--done" role="status" aria-live="polite">
-              <p className="import-panel__title">已从《{importView.fileName}》导入</p>
-              <p className="import-panel__desc">
-                {countText(importView.created, importView.updated, importView.unchanged) || '没有需要改动的记录'}。
-                {importView.problems.length > 0 && `另有 ${importView.problems.length} 行有问题，没有导入。`}
-              </p>
-              {renderProblems(importView.problems)}
-              <div className="import-panel__actions import-panel__actions--single">
-                <button type="button" className="btn btn--ghost" onClick={() => setImportView(null)}>
-                  知道了
-                </button>
-              </div>
-            </div>
-          )}
 
           <div className="backup-json">
-            <h4 className="backup-json__title">手动 JSON 备份</h4>
+            <h4 className="backup-json__title">JSON 备份与恢复</h4>
             <p className="about-block__small">
-              导出一个完整的明文备份文件（这台设备空间里的全部 {librarySummary(profileCount, state.records.length)}，以及其他档案），适合自己存到网盘或 U 盘。文件不包含家庭密钥，也不会上传到任何服务器。
+              导出一个完整的明文备份文件（{profileCount > 1 ? `这台设备空间里的全部 ${profileCount} 个宝宝档案与记录` : `${baby.name} 的全部 ${records.length} 条记录`}），适合自己存到网盘或 U 盘。文件不包含家庭密钥，也不会上传到任何服务器；恢复时会整体覆盖当前空间的档案。
             </p>
             <button type="button" className="btn btn--outline export-btn json-btn" onClick={onExportJson}>
               <DownloadIcon size={19} />
