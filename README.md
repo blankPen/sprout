@@ -95,7 +95,7 @@ npm run worker:dev      # http://127.0.0.1:8787/ ，/api/v1/health 应返回 {"o
 **仓库里已有的 Cloudflare 配置**
 
 - `wrangler.toml`：`main = "worker/index.ts"`、`compatibility_date = "2026-12-01"`、`[assets]`（`directory = "./dist"`、`binding = "ASSETS"`、`run_worker_first = ["/api/*"]`、`not_found_handling = "single-page-application"`）、`[[d1_databases]]`（绑定 `DB`、库名 `sprout-sync`、`migrations_dir = "migrations"`）。
-- `public/_headers`（构建后位于 `dist/_headers`）：全站安全头（`X-Content-Type-Options: nosniff`、`X-Frame-Options: DENY`、`Referrer-Policy: strict-origin-when-cross-origin`、`Permissions-Policy` 关闭摄像头 / 麦克风 / 定位 / 支付，以及 CSP `default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self' https:; …`；样式允许内联以支持跟手滑动与页签指示条）；`/assets/*` 一年 `immutable`；`/sw.js`、`/workbox-*.js`、`/registerSW.js`、`/manifest.webmanifest`、`/index.html` 为 `no-cache`；`/icons/*` 缓存一天。API 响应由 Worker 返回，不走静态规则。
+- `public/_headers`（构建后位于 `dist/_headers`）：全站安全头（`X-Content-Type-Options: nosniff`、`X-Frame-Options: DENY`、`Referrer-Policy: strict-origin-when-cross-origin`、`Permissions-Policy` 关闭摄像头 / 麦克风 / 定位 / 支付，以及 CSP `default-src 'self'; script-src 'self' https://static.cloudflareinsights.com; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self' https:; …`；样式允许内联以支持跟手滑动与页签指示条；`script-src` 额外允许 `https://static.cloudflareinsights.com`，因为自定义域走 Cloudflare 代理时边缘会往 HTML 注入它的无 Cookie 统计脚本 `/cdn-cgi/rum`，不放行会在每个页面报 CSP 拦截错误）；`/assets/*` 一年 `immutable`；`/sw.js`、`/workbox-*.js`、`/registerSW.js`、`/manifest.webmanifest`、`/index.html` 为 `no-cache`；`/icons/*` 缓存一天。API 响应由 Worker 返回，不走静态规则。
 - Cloudflare Pages 不再适用：静态 Pages 不能运行这个 Worker 脚本，家庭同步需要部署在 Workers 上。
 
 ## 数据基线：WS/T 423—2022
