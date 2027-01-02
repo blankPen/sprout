@@ -26,6 +26,7 @@ import { loadDeviceInfo } from './lib/deviceInfo';
 import { cleanHistoryRecord } from './lib/sync';
 import type { HistoryEntry } from './lib/sync';
 import { getLibrary, saveLibrary } from './lib/repo';
+import { clearLocalSiteData } from './lib/reset';
 import { useFamilySync } from './hooks/useFamilySync';
 import { BrandMark } from './components/BrandMark';
 import { GrowthIcon, LedgerIcon, PlusIcon, CheckIcon, ChevronDownIcon, CloudIcon } from './components/Icons';
@@ -103,6 +104,11 @@ export default function App() {
     setFreshKey((k) => k + 1);
   }, []);
   const family = useFamilySync(library, replaceLibrary);
+  // The clear-cache warning depends on how many devices are still active, so
+  // pull a fresh device list whenever the settings sheet opens in a family.
+  useEffect(() => {
+    if (settingsOpen && family.activeSpace !== 'local') void family.refresh();
+  }, [settingsOpen, family.activeSpace, family.refresh]);
   const state = library.profiles.length > 0 ? activeProfile(library) : null;
   const baby = state?.baby;
   const placeholder = isPlaceholderLibrary(library);
@@ -372,6 +378,14 @@ export default function App() {
     return { ok: true };
   }
 
+  async function handleClearLocalCache(): Promise<SaveResult> {
+    const result = await clearLocalSiteData();
+    if (!result.ok) return { ok: false, message: result.message };
+    // Reload into a fresh boot: empty IndexedDB, no onboarding flag, no worker caches.
+    window.location.reload();
+    return { ok: true };
+  }
+
   function handleImportCsv(rows: CsvRow[]): ImportResult {
     try {
       const nowIso = new Date().toISOString();
@@ -555,7 +569,9 @@ export default function App() {
           state={state}
           today={today}
           profileCount={library.profiles.length}
+          totalRecords={library.profiles.reduce((n, p) => n + p.records.length, 0)}
           syncSummary={syncLine}
+          soleFamilyDevice={family.activeSpace !== 'local' && (family.family?.devices.length ?? 0) <= 1}
           onClose={() => setSettingsOpen(false)}
           onSaveBaby={handleSaveBaby}
           onDeleteProfile={handleDeleteProfile}
@@ -567,6 +583,7 @@ export default function App() {
           onImport={handleImportCsv}
           onExportJson={handleExportJson}
           onRestoreBackup={handleRestoreBackup}
+          onClearLocalCache={handleClearLocalCache}
         />
       )}
 

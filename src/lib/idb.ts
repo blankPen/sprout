@@ -99,6 +99,25 @@ export async function kvKeys(prefix = ''): Promise<string[]> {
   return (keys ?? []).map(String).filter((k) => k.startsWith(prefix));
 }
 
+/** Removes every key from the store (in-memory fallback included). Resolves true when storage is empty afterwards. */
+export async function kvClear(): Promise<boolean> {
+  memory.clear();
+  const db = await openDb();
+  if (!db) return true;
+  try {
+    await new Promise<void>((resolve, reject) => {
+      const t = db.transaction(STORE, 'readwrite');
+      t.objectStore(STORE).clear();
+      t.oncomplete = () => resolve();
+      t.onerror = () => reject(t.error);
+      t.onabort = () => reject(t.error);
+    });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 /** Test helper: drop the in-memory fallback and cached connection. */
 export function resetIdbForTests(): void {
   memory.clear();

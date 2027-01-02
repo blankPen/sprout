@@ -7,7 +7,7 @@
  * account) and any family spaces it has created or joined. Each space has its
  * own GrowthLibrary snapshot.
  */
-import { kvDel, kvGet, kvKeys, kvSet } from './idb';
+import { kvClear, kvDel, kvGet, kvKeys, kvSet } from './idb';
 import { STORAGE_KEY, defaultLibrary, sanitizeLibrary } from './storage';
 import type { GrowthLibrary } from './storage';
 
@@ -121,6 +121,21 @@ export async function bootRepo(): Promise<void> {
 
 export function isMemoryOnly(): boolean {
   return memoryOnly;
+}
+
+/**
+ * Wipes every space, session, key and sync state stored on this device and
+ * puts the repository back to a fresh local space. Returns false if
+ * IndexedDB refused the clear (the stored data would come back on reload).
+ */
+export async function resetRepo(): Promise<boolean> {
+  const cleared = await kvClear();
+  if (!cleared) return false;
+  activeSpace = SPACE_LOCAL;
+  spaces = [{ id: SPACE_LOCAL, kind: 'local' }];
+  current = defaultLibrary();
+  memoryOnly = false;
+  return true;
 }
 
 export function getActiveSpaceId(): string {

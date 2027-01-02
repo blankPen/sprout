@@ -47,7 +47,10 @@ interface Props {
   state: GrowthState;
   today: string;
   profileCount: number;
+  totalRecords: number;
   syncSummary: string;
+  /** In a family and this is the only active device left in it. */
+  soleFamilyDevice?: boolean;
   onClose: () => void;
   onSaveBaby: (patch: { name: string; gender: Sex; birthDate: string }) => SaveResult;
   onDeleteProfile: () => SaveResult;
@@ -56,6 +59,7 @@ interface Props {
   onImport: (rows: CsvRow[]) => ImportResult;
   onExportJson: () => void;
   onRestoreBackup: (file: BackupFile) => SaveResult;
+  onClearLocalCache: () => Promise<SaveResult>;
 }
 
 function librarySummary(profileCount: number, currentRecords: number): string {
@@ -74,7 +78,9 @@ export function SettingsSheet({
   state,
   today,
   profileCount,
+  totalRecords,
   syncSummary,
+  soleFamilyDevice = false,
   onClose,
   onSaveBaby,
   onDeleteProfile,
@@ -83,6 +89,7 @@ export function SettingsSheet({
   onImport,
   onExportJson,
   onRestoreBackup,
+  onClearLocalCache,
 }: Props) {
   const { baby, records } = state;
   const [name, setName] = useState(baby.name);
@@ -94,6 +101,20 @@ export function SettingsSheet({
   const [importError, setImportError] = useState<string | null>(null);
   const [jsonPreview, setJsonPreview] = useState<{ fileName: string; file: BackupFile } | null>(null);
   const [jsonError, setJsonError] = useState<string | null>(null);
+  const [clearStep, setClearStep] = useState<0 | 1>(0);
+  const [clearing, setClearing] = useState(false);
+  const [clearError, setClearError] = useState<string | null>(null);
+
+  async function confirmClearLocalCache() {
+    if (clearing) return;
+    setClearError(null);
+    setClearing(true);
+    const result = await onClearLocalCache();
+    if (!result.ok) {
+      setClearing(false);
+      setClearError(result.message ?? '没能清除，请再试一次。');
+    }
+  }
 
   async function handleJsonFile(e: ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
@@ -467,6 +488,51 @@ export function SettingsSheet({
                   </button>
                 </div>
               </div>
+            )}
+          </div>
+
+          <div className="cache-clear">
+            <h4 className="cache-clear__title">清除本地缓存</h4>
+            <p className="about-block__small">
+              把这台设备上保存的宝宝档案、记录、家庭同步凭证和离线页面缓存全部清掉，回到第一次打开时的样子。换人用这台手机，或者页面一直显示旧版本时可以用。
+            </p>
+            {clearStep === 0 ? (
+              <button
+                type="button"
+                className="btn btn--outline export-btn json-btn cache-clear__btn"
+                onClick={() => {
+                  setClearError(null);
+                  setClearStep(1);
+                }}
+              >
+                清除本地缓存…
+              </button>
+            ) : (
+              <div className="delete-confirm cache-clear__confirm" role="alertdialog" aria-labelledby="cache-clear-title" aria-describedby="cache-clear-desc">
+                <p id="cache-clear-title" className="delete-confirm__title">
+                  确认清除这台设备上的全部本地缓存？
+                </p>
+                <p id="cache-clear-desc" className="delete-confirm__desc">
+                  会清掉 {profileCount} 个宝宝档案、{totalRecords} 条记录，以及家庭同步凭证、密钥和离线页面缓存，清掉后无法恢复。
+                  {!syncSummary.startsWith('未开启') &&
+                    ' 云端家庭的数据不会被删除，但这台设备会退出家庭，需要家人重新生成配对码才能再加入；还没同步到云端的改动会一起消失。'}
+                  {soleFamilyDevice && ' 这是家庭里唯一在用的设备，清除后将无法再进入这个家庭。'}
+                  建议先导出上面的 JSON 备份。
+                </p>
+                <div className="delete-confirm__actions">
+                  <button type="button" className="btn btn--ghost" onClick={() => setClearStep(0)} disabled={clearing} autoFocus>
+                    先留着
+                  </button>
+                  <button type="button" className="btn btn--danger" onClick={() => void confirmClearLocalCache()} disabled={clearing}>
+                    {clearing ? '正在清除…' : '确认清除'}
+                  </button>
+                </div>
+              </div>
+            )}
+            {clearError && (
+              <p className="form-note form-note--error" role="alert">
+                {clearError}
+              </p>
             )}
           </div>
 

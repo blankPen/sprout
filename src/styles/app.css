@@ -4045,6 +4045,51 @@ button:disabled {
   margin-top: 8px;
 }
 
+.cache-clear {
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+}
+
+.cache-clear__title {
+  margin: 0 0 6px;
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0.03em;
+  color: var(--ink);
+}
+
+.cache-clear .export-btn {
+  margin-top: 8px;
+}
+
+.cache-clear__btn {
+  color: var(--danger);
+  border-color: rgba(156, 56, 39, 0.3);
+}
+
+.cache-clear__btn:hover:not(:disabled) {
+  background: #fbe9e1;
+  border-color: var(--danger);
+}
+
+.cache-clear__confirm {
+  margin-top: 10px;
+  padding: 12px 14px;
+  border: 1px solid rgba(156, 56, 39, 0.18);
+  border-radius: 16px;
+  background: #fbe9e1;
+}
+
+.cache-clear__confirm .delete-confirm__title {
+  color: #872f21;
+  font-size: 14px;
+}
+
+.cache-clear__confirm .delete-confirm__desc {
+  color: #7c3a2c;
+}
+
 /* ---------- toast ---------- */
 
 .toast {
