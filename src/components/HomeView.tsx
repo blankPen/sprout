@@ -2,7 +2,6 @@ import { useRef, useState } from 'react';
 import type { PointerEvent as ReactPointerEvent } from 'react';
 import {
   LEVEL_META,
-  METRICS,
   METRIC_META,
   SEX_NOUN,
   describeMedianGap,
@@ -11,7 +10,7 @@ import {
 } from '../lib/standards';
 import type { Metric } from '../lib/standards';
 import { ageInMonths, formatAge, formatDateCN } from '../lib/age';
-import { formatValue, latestWithMetric } from '../lib/format';
+import { formatDelta, formatValue, latestWithMetric } from '../lib/format';
 import type { GrowthState } from '../lib/storage';
 import { MetricTabs } from './MetricTabs';
 import { PercentileRuler } from './PercentileRuler';
@@ -20,6 +19,7 @@ import { GrowthChart } from './GrowthChart';
 interface Props {
   state: GrowthState;
   metric: Metric;
+  metrics: Metric[];
   onMetricChange: (m: Metric) => void;
   freshKey: number;
 }
@@ -33,14 +33,17 @@ const SWIPE_DISTANCE_PX = 44;
 const SWIPE_FLICK_DISTANCE_PX = 14;
 const SWIPE_FLICK_VELOCITY = 0.25; // px / ms (250 px/s; slow drags stay well under 0.15)
 
-/** The main view: where the latest height / weight / head sits among same-age peers. */
-export function HomeView({ state, metric, onMetricChange, freshKey }: Props) {
+/** Latest measurement and trend for the selected profile and metric. */
+export function HomeView({ state, metric, metrics, onMetricChange, freshKey }: Props) {
   const { baby, records } = state;
   const meta = METRIC_META[metric];
   const noun = SEX_NOUN[baby.gender];
   const latest = latestWithMetric(records, metric);
   const displayValue = latest ? formatValue(latest.value) : '';
-  const evaluation = latest
+  const previousFoot = metric === 'foot' && latest
+    ? latestWithMetric(records.filter((r) => r.date < latest.record.date), 'foot')
+    : undefined;
+  const evaluation = latest && metric !== 'foot'
     ? evaluate(metric, baby.gender, ageInMonths(baby.birthDate, latest.record.date), latest.value)
     : null;
 
@@ -65,8 +68,8 @@ export function HomeView({ state, metric, onMetricChange, freshKey }: Props) {
 
   function goTo(next: Metric, dir?: SwipeDir) {
     if (next === metric) return;
-    const from = METRICS.indexOf(metric);
-    const to = METRICS.indexOf(next);
+    const from = metrics.indexOf(metric);
+    const to = metrics.indexOf(next);
     seqRef.current += 1;
     setPaneAnim({ dir: dir ?? (to > from ? 'next' : 'prev'), seq: seqRef.current });
     onMetricChange(next);
@@ -79,6 +82,7 @@ export function HomeView({ state, metric, onMetricChange, freshKey }: Props) {
   }
 
   function onPanePointerDown(e: ReactPointerEvent<HTMLDivElement>) {
+    if (metrics.length === 1) return;
     if (e.pointerType !== 'touch' && e.pointerType !== 'pen') return;
     if (e.pointerType === 'pen' && e.button !== 0) return;
     if (swipe.current.active) return;
@@ -124,8 +128,8 @@ export function HomeView({ state, metric, onMetricChange, freshKey }: Props) {
     }
     if (s.axis !== 'h') return;
 
-    const idx = METRICS.indexOf(metric);
-    const atEdge = (rawX > 0 && idx === 0) || (rawX < 0 && idx === METRICS.length - 1);
+    const idx = metrics.indexOf(metric);
+    const atEdge = (rawX > 0 && idx === 0) || (rawX < 0 && idx === metrics.length - 1);
     const magnitude = Math.abs(rawX);
     const resisted = magnitude > 180 ? 180 + (magnitude - 180) * 0.5 : magnitude;
     const damp = atEdge ? 0.26 : 0.78;
@@ -156,9 +160,9 @@ export function HomeView({ state, metric, onMetricChange, freshKey }: Props) {
     if (!pane) return;
     resetPane(pane);
     if (cancelled || !wasTracking || s.axis !== 'h') return;
-    const idx = METRICS.indexOf(metric);
+    const idx = metrics.indexOf(metric);
     const goNext = s.dx < 0;
-    const target = METRICS[idx + (goNext ? 1 : -1)];
+    const target = metrics[idx + (goNext ? 1 : -1)];
     const far = Math.abs(s.dx) >= SWIPE_DISTANCE_PX;
     // Short flicks may only produce two or three move events, where the smoothed
     // per-event velocity swings with frame jitter; also consider the gesture's
@@ -176,10 +180,10 @@ export function HomeView({ state, metric, onMetricChange, freshKey }: Props) {
   return (
     <div className="home" data-metric={metric} id="metric-panel" role="tabpanel" aria-labelledby={`tab-${metric}`}>
       <h1 className="sr-only">
-        {baby.name}的成长：看看{meta.label}在同龄{noun}中的位置
+        {baby.name}的{meta.label}记录与曲线
       </h1>
 
-      <MetricTabs records={records} value={metric} onChange={(next) => goTo(next)} />
+      <MetricTabs metrics={metrics} records={records} value={metric} onChange={(next) => goTo(next)} />
 
       <div
         key={`${metric}-${paneAnim?.seq ?? 0}`}
@@ -190,8 +194,8 @@ export function HomeView({ state, metric, onMetricChange, freshKey }: Props) {
         onPointerUp={(e) => endSwipe(e, false)}
         onPointerCancel={(e) => endSwipe(e, true)}
       >
-        {latest && evaluation ? (
-          <article className={`standing${evaluation.status === 'ok' ? '' : ' standing--unrated'}`} aria-label={`${meta.label}测量值`}>
+        {latest ? (
+          <article className={`standing${evaluation && evaluation.status !== 'ok' ? ' standing--unrated' : ''}`} aria-label={`${meta.label}测量值`}>
             <div className="landscape">
               <p className="standing__when">
                 <span className="sr-only">最近一次测量在</span>
@@ -203,7 +207,11 @@ export function HomeView({ state, metric, onMetricChange, freshKey }: Props) {
                 </span>
                 <span className="standing__unit">{meta.unit}</span>
               </p>
-              {evaluation.status === 'ok' ? (
+              {!evaluation ? (
+                <p className="standing__verdict">
+                  {previousFoot ? <>较上次<strong>{formatDelta(latest.value, previousFoot.value)} cm</strong></> : '第一次记录脚长'}
+                </p>
+              ) : evaluation.status === 'ok' ? (
                 <p className="standing__verdict">
                   在同龄{noun}中属于<strong>{LEVEL_META[evaluation.level].label}</strong>
                 </p>
@@ -211,13 +219,19 @@ export function HomeView({ state, metric, onMetricChange, freshKey }: Props) {
                 <p className="standing__verdict">这次测量超出参考标准的月龄范围</p>
               )}
             </div>
-            {evaluation.status === 'ok' ? (
+            {!evaluation ? (
+              <p className="standing__delta standing__delta--block">
+                {previousFoot
+                  ? `上次测量 · ${formatDateCN(previousFoot.record.date)} · ${formatValue(previousFoot.value)} cm`
+                  : '下次测量后，这里会显示两次脚长的变化。'}
+              </p>
+            ) : evaluation.status === 'ok' ? (
               <>
                 <PercentileRuler
                   percentile={evaluation.percentile}
                   percentileText={evaluation.percentileText}
                   level={evaluation.level}
-                  metric={metric}
+                  metric={evaluation.metric}
                   sexNoun={noun}
                 />
                 <p className="standing__delta">
@@ -247,17 +261,29 @@ export function HomeView({ state, metric, onMetricChange, freshKey }: Props) {
               </p>
             </div>
             <p className="empty-hero__body">
-              {records.length === 0
+              {metric === 'foot'
+                ? '点「记一笔」，用厘米记下从脚后跟到最长脚趾的距离。'
+                : records.length === 0
                 ? `量好以后点下面的「＋ 记一笔」，这里会标出${headWord}在同龄${noun}中的位置，曲线也会从这里长出来。`
                 : `下次量${meta.label}时一起记一笔，就能看到${headWord}在同龄${noun}中的位置啦。`}
             </p>
           </div>
         )}
 
-        <GrowthChart key={`${metric}-${baby.gender}-${freshKey}`} metric={metric} baby={baby} records={records} />
+        {metric === 'foot' && !latest ? (
+          <section className="chart-card foot-guide">
+            <h2 className="chart-title">怎么量脚长？</h2>
+            <p>把白纸铺在平地上，让宝宝双脚自然站稳，脚后跟靠墙。</p>
+            <p>在最长的脚趾前画一道线，量出线到墙的距离。左右脚都量一次，记下较长的一边。</p>
+          </section>
+        ) : (
+          <GrowthChart key={`${metric}-${baby.gender}-${freshKey}`} metric={metric} baby={baby} records={records} />
+        )}
 
         <p className="home-source">
-          数据来源：中华人民共和国卫生行业标准 WS/T 423—2022《7 岁以下儿童生长标准》（国家卫生健康委员会发布）。
+          {metric === 'foot'
+            ? '脚长只记录实际测量值，不计算生长百分位。'
+            : '数据来源：中华人民共和国卫生行业标准 WS/T 423—2022《7 岁以下儿童生长标准》（国家卫生健康委员会发布）。'}
         </p>
       </div>
     </div>

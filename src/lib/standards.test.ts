@@ -10,7 +10,7 @@ import {
   getAnchors,
   getSdAnchors,
   percentilesAt,
-  METRICS,
+  STANDARD_METRICS,
 } from './standards';
 import type { Sex } from './standards';
 
@@ -45,7 +45,7 @@ describe('WS/T 423-2022 extracted tables', () => {
 
   it('every percentile row is strictly increasing', () => {
     for (const sex of SEXES) {
-      for (const metric of METRICS) {
+      for (const metric of STANDARD_METRICS) {
         for (const a of getAnchors(metric, sex)) {
           const v = [a.p3, a.p10, a.p25, a.p50, a.p75, a.p90, a.p97];
           expect(v.every((x, i) => i === 0 || x > v[i - 1])).toBe(true);

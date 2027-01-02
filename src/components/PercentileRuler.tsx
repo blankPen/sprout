@@ -1,13 +1,13 @@
 import { useEffect, useState } from 'react';
 import type { CSSProperties } from 'react';
 import { LEVEL_META } from '../lib/standards';
-import type { Level, Metric } from '../lib/standards';
+import type { Level, StandardMetric } from '../lib/standards';
 
 interface Props {
   percentile: number;
   percentileText: string;
   level: Level;
-  metric: Metric;
+  metric: StandardMetric;
   sexNoun: string;
 }
 
@@ -29,7 +29,7 @@ export function PercentileRuler({ percentile, percentileText, level, metric, sex
     return () => window.cancelAnimationFrame(id);
   }, [target]);
 
-  const names: Record<Metric, string> = { height: '身高', weight: '体重', head: '头围' };
+  const names: Record<StandardMetric, string> = { height: '身高', weight: '体重', head: '头围' };
   const label = `${names[metric]}在同龄${sexNoun}中的位置示意（0–100% 刻度）：约第 ${percentileText} 百分位（${percentileText}%），${LEVEL_META[level].label}（${LEVEL_META[level].range}）`;
 
   return (

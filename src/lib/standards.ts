@@ -9,7 +9,9 @@
 import raw from '../data/wst423.json';
 
 export type Sex = 'girls' | 'boys';
-export type Metric = 'height' | 'weight' | 'head';
+export const STANDARD_METRICS = ['height', 'weight', 'head'] as const;
+export type StandardMetric = (typeof STANDARD_METRICS)[number];
+export type Metric = StandardMetric | 'foot';
 export type Level = 'low' | 'lowerMiddle' | 'middle' | 'upperMiddle' | 'high';
 
 type RawRow = number[]; // [month, ...seven values]
@@ -21,7 +23,7 @@ interface SexTables {
 const DATA = raw as unknown as {
   source: string;
   columns: { p: string[]; sd: string[] };
-  metrics: Record<Metric, Record<Sex, SexTables>>;
+  metrics: Record<StandardMetric, Record<Sex, SexTables>>;
 };
 
 export const PERCENTILE_COLUMNS = DATA.columns.p; // p3 p10 p25 p50 p75 p90 p97
@@ -39,12 +41,19 @@ export interface MetricMeta {
   step: number;
 }
 
-export const METRICS: Metric[] = ['height', 'weight', 'head'];
+export const METRICS: Metric[] = [...STANDARD_METRICS, 'foot'];
+
+/** Keep the original three fields for existing profiles. Ignore unknown backup fields. */
+export function visibleMetrics(selection?: Metric[]): Metric[] {
+  const selected = Array.isArray(selection) ? METRICS.filter((key) => selection.includes(key)) : [];
+  return selected.length ? selected : [...STANDARD_METRICS];
+}
 
 export const METRIC_META: Record<Metric, MetricMeta> = {
   height: { key: 'height', label: '身高', labelWithUnit: '身高（cm）', unit: 'cm', plausible: [30, 150], decimals: 2, step: 0.1 },
   weight: { key: 'weight', label: '体重', labelWithUnit: '体重（kg）', unit: 'kg', plausible: [1, 60], decimals: 2, step: 0.1 },
   head: { key: 'head', label: '头围', labelWithUnit: '头围（cm）', unit: 'cm', plausible: [20, 65], decimals: 2, step: 0.1 },
+  foot: { key: 'foot', label: '脚长', labelWithUnit: '脚长（cm）', unit: 'cm', plausible: [5, 35], decimals: 2, step: 0.1 },
 };
 
 export const SEX_NOUN: Record<Sex, string> = { girls: '女童', boys: '男童' };
@@ -70,7 +79,7 @@ export interface StandardAnchor {
 }
 
 /** Published percentile rows for a metric and sex, in ascending month order. */
-export function getAnchors(metric: Metric, sex: Sex): StandardAnchor[] {
+export function getAnchors(metric: StandardMetric, sex: Sex): StandardAnchor[] {
   return DATA.metrics[metric][sex].p.map((row) => ({
     month: row[0],
     p3: row[1],
@@ -84,11 +93,11 @@ export function getAnchors(metric: Metric, sex: Sex): StandardAnchor[] {
 }
 
 /** Standard-deviation rows, kept for verification and the "about" notes. */
-export function getSdAnchors(metric: Metric, sex: Sex): number[][] {
+export function getSdAnchors(metric: StandardMetric, sex: Sex): number[][] {
   return DATA.metrics[metric][sex].sd.map((row) => row.slice());
 }
 
-export function coverage(metric: Metric): { min: number; max: number } {
+export function coverage(metric: StandardMetric): { min: number; max: number } {
   const rows = DATA.metrics[metric].girls.p;
   return { min: rows[0][0], max: rows[rows.length - 1][0] };
 }
@@ -97,7 +106,7 @@ export function coverage(metric: Metric): { min: number; max: number } {
  * Seven percentile values at any age inside the published range.
  * Between rows each column is linearly interpolated; outside → null.
  */
-export function percentilesAt(metric: Metric, sex: Sex, ageMonths: number): number[] | null {
+export function percentilesAt(metric: StandardMetric, sex: Sex, ageMonths: number): number[] | null {
   const rows = DATA.metrics[metric][sex].p;
   if (!Number.isFinite(ageMonths) || ageMonths < rows[0][0] || ageMonths > rows[rows.length - 1][0]) {
     return null;
@@ -157,7 +166,7 @@ export function estimatePercentile(value: number, p: number[]): number {
 export type Evaluation =
   | {
       status: 'ok';
-      metric: Metric;
+      metric: StandardMetric;
       sex: Sex;
       ageMonths: number;
       value: number;
@@ -174,7 +183,7 @@ export type Evaluation =
     }
   | {
       status: 'out-of-range';
-      metric: Metric;
+      metric: StandardMetric;
       sex: Sex;
       ageMonths: number;
       value: number;
@@ -182,7 +191,7 @@ export type Evaluation =
     }
   | {
       status: 'before-birth';
-      metric: Metric;
+      metric: StandardMetric;
       sex: Sex;
       ageMonths: number;
       value: number;
@@ -197,7 +206,7 @@ export function formatPercentileNumber(p: number): string {
 }
 
 export function evaluate(
-  metric: Metric,
+  metric: StandardMetric,
   sex: Sex,
   ageMonths: number,
   value: number,
@@ -251,10 +260,9 @@ export function describeShare(ev: Extract<Evaluation, { status: 'ok' }>): string
 /** "比中位身高高 1.2 cm" / "与中位身高持平"; sign comes from the raw difference. */
 export function describeMedianGap(ev: Extract<Evaluation, { status: 'ok' }>): string {
   const meta = METRIC_META[ev.metric];
-  const names: Record<Metric, string> = { height: '身高', weight: '体重', head: '头围' };
   const diff = ev.value - ev.p50;
   const abs = Math.abs(diff).toFixed(1);
-  if (Number(abs) === 0) return `与中位${names[ev.metric]}持平`;
+  if (Number(abs) === 0) return `与中位${meta.label}持平`;
   const dir = diff > 0 ? '高' : '低';
-  return `比中位${names[ev.metric]}${dir} ${abs} ${meta.unit}`;
+  return `比中位${meta.label}${dir} ${abs} ${meta.unit}`;
 }

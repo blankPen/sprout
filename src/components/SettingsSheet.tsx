@@ -8,11 +8,13 @@ import { MAX_BACKUP_BYTES, parseBackupFile } from '../lib/backup';
 import type { BackupFile } from '../lib/backup';
 import type { SaveResult } from './RecordSheet';
 import { Sheet } from './Sheet';
+import { MetricPicker } from './MetricPicker';
+import type { MetricPickerProps } from './MetricPicker';
 import { BabyFields } from './BabyFields';
 import { ChevronRightIcon, CloudIcon, DownloadIcon, GithubIcon, StarIcon, UploadIcon } from './Icons';
 import { APP_NAME, APP_REPO_URL } from '../lib/brand';
 
-interface Props {
+interface Props extends MetricPickerProps {
   state: GrowthState;
   today: string;
   profileCount: number;
@@ -31,6 +33,8 @@ interface Props {
 
 export function SettingsSheet({
   state,
+  metrics,
+  onMetricsChange,
   today,
   profileCount,
   totalRecords,
@@ -159,6 +163,11 @@ export function SettingsSheet({
             </p>
           )}
         </form>
+
+        <section className="profile-metrics" aria-labelledby="profile-metrics-title">
+          <h3 id="profile-metrics-title">记录项目</h3>
+          <MetricPicker metrics={metrics} onMetricsChange={onMetricsChange} />
+        </section>
 
         <div className="profile-danger">
           {profileCount > 1 ? (
@@ -337,7 +346,7 @@ export function SettingsSheet({
           <summary className="about-block__title about-block__summary">关于这份生长标准</summary>
           <div className="about-block__body">
             <p>
-              这里的百分位数据来自中华人民共和国卫生行业标准{' '}
+              脚长只展示自己的测量记录，不计算百分位。身高、体重和头围的百分位数据来自中华人民共和国卫生行业标准{' '}
               <strong>WS/T 423—2022《7 岁以下儿童生长标准》</strong>（国家卫生健康委员会 2022-09-19 发布，2023-03-01
               实施）附录里的{childWord}年龄别体重、年龄别身长/身高、年龄别头围数据。
             </p>

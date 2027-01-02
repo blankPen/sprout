@@ -10,7 +10,7 @@ import {
 } from '../lib/standards';
 import type { Evaluation, Metric, Sex } from '../lib/standards';
 import { ageInMonths, formatAge, formatDateCN } from '../lib/age';
-import { formatValue } from '../lib/format';
+import { formatDelta, formatValue } from '../lib/format';
 import { chartAxisMax } from '../lib/chart';
 import type { Baby, GrowthRecord } from '../lib/storage';
 
@@ -26,7 +26,8 @@ interface PlotPoint {
   ageMonths: number;
   x: number;
   y: number;
-  evaluation: Evaluation;
+  evaluation: Evaluation | null;
+  change?: string;
 }
 
 const VB_W = 360;
@@ -104,10 +105,6 @@ function buildTicks(min: number, max: number, target = 6): { lo: number; hi: num
   return { lo, hi, ticks };
 }
 
-function tickText(v: number): string {
-  return Number.isInteger(v) ? String(v) : String(Math.round(v * 10) / 10);
-}
-
 /**
  * Hand-drawn SVG growth chart: official WS/T 423-2022 percentile fan (straight
  * segments between published anchors, never extended past them) plus the child's
@@ -147,8 +144,9 @@ export function GrowthChart({ metric, baby, records }: Props) {
   const meta = METRIC_META[metric];
   const sex: Sex = baby.gender;
   const noun = SEX_NOUN[sex];
-  const anchors = useMemo(() => getAnchors(metric, sex), [metric, sex]);
-  const stdMax = anchors[anchors.length - 1].month;
+  const isFoot = metric === 'foot';
+  const anchors = useMemo(() => metric === 'foot' ? [] : getAnchors(metric, sex), [metric, sex]);
+  const stdMax = anchors[anchors.length - 1]?.month ?? 0;
 
   const rawPoints = useMemo(
     () =>
@@ -172,33 +170,55 @@ export function GrowthChart({ metric, baby, records }: Props) {
   const axisMax = metric === 'head' && maxAge !== null && maxAge <= stdMax ? Math.min(rawAxisMax, stdMax) : rawAxisMax;
   const visibleAnchors = anchors.filter((a) => a.month <= axisMax);
   const endAnchor = visibleAnchors[visibleAnchors.length - 1];
-  const endMonth = endAnchor.month;
+  const endMonth = endAnchor?.month ?? 0;
   // True when the axis runs past the published table (e.g. 7y vs 6y9m, or a
   // head measured after 3y). Only call that gap out when a real point exists.
   const hasPointsBeyondStandard = maxAge !== null && maxAge > stdMax + 0.001;
-  const showBoundaryNote = axisMax > endMonth && rawPoints.length > 0;
+  const showBoundaryNote = !isFoot && axisMax > endMonth && rawPoints.length > 0;
 
-  const xOf = (month: number) => M.left + (month / axisMax) * PLOT_W;
+  // For a personal trend, use the actual time span, even for measurements days apart.
+  const firstAge = rawPoints[0]?.ageMonths ?? 0;
+  const duration = (maxAge ?? firstAge) - firstAge;
+  const xOf = (month: number) => {
+    if (!isFoot) return M.left + (month / axisMax) * PLOT_W;
+    const fraction = duration > 0 ? (month - firstAge) / duration : 0.5;
+    return M.left + (0.04 + fraction * 0.92) * PLOT_W;
+  };
 
   const values: number[] = [];
   for (const a of visibleAnchors) values.push(a.p3, a.p97);
   for (const p of rawPoints) values.push(p.value);
+  // A single point or equal readings still need distinct, readable tick labels.
+  const min = Math.min(...values);
+  const max = Math.max(...values);
+  const pad = isFoot ? Math.max(0, (1 - (max - min)) / 2) : 0;
   const yScale = buildTicks(
-    Math.min(...values),
-    Math.max(...values),
+    Math.max(0, min - pad),
+    max + pad,
     fullscreen ? Math.max(3, Math.min(6, Math.floor(PLOT_H / 26) + 1)) : 6,
   );
   const yOf = (v: number) => M.top + ((yScale.hi - v) / (yScale.hi - yScale.lo)) * PLOT_H;
 
-  const points: PlotPoint[] = rawPoints.map((p) => ({
+  const points: PlotPoint[] = rawPoints.map((p, index) => ({
     ...p,
     x: xOf(p.ageMonths),
     y: yOf(p.value),
-    evaluation: evaluate(metric, sex, p.ageMonths, p.value),
+    evaluation: metric === 'foot' ? null : evaluate(metric, sex, p.ageMonths, p.value),
+    change: !isFoot || index === 0 ? undefined : `${formatDelta(p.value, rawPoints[index - 1].value)} ${meta.unit}`,
   }));
 
-  const xTicks: number[] = [];
-  for (let m = 0; m <= axisMax + 0.001; m += 12) xTicks.push(m);
+  const xTicks: { x: number; label: string }[] = [];
+  if (isFoot) {
+    // Always label both ends. Skip intermediate dates which would touch either neighbour.
+    for (const point of points) {
+      const last = points[points.length - 1];
+      const prev = xTicks[xTicks.length - 1];
+      if (prev && point !== last && (point.x - prev.x < 76 || last.x - point.x < 76)) continue;
+      xTicks.push({ x: point.x, label: point.record.date.slice(2).replaceAll('-', '.') });
+    }
+  } else {
+    for (let m = 0; m <= axisMax + 0.001; m += 12) xTicks.push({ x: xOf(m), label: m === 0 ? '出生' : `${m / 12}岁` });
+  }
 
   const xy = (x: number, y: number) => `${x.toFixed(1)} ${y.toFixed(1)}`;
   const linePath = (key: RefKey) =>
@@ -207,7 +227,7 @@ export function GrowthChart({ metric, baby, records }: Props) {
   // Direct labels at the right ends. The seven anchors sit only a few pixels
   // apart at the top of the height fan, so nudge them apart and draw a hair
   // line from each curve's true end to its label.
-  const endLabels = REFERENCE_LINES.map((line) => {
+  const endLabels = (endAnchor ? REFERENCE_LINES : []).map((line) => {
     const ty = yOf(endAnchor[line.key]);
     return { ...line, ty, ly: ty + 3.2 };
   }).sort((a, b) => a.ty - b.ty);
@@ -434,6 +454,7 @@ export function GrowthChart({ metric, baby, records }: Props) {
 
   const endYears = axisMax / 12;
   const rangeLabel = rawPoints.length === 0 ? `出生至 ${endYears} 岁 · 预览` : `出生至 ${endYears} 岁`;
+  const axisDescription = isFoot ? '横轴为测量日期。' : `横轴从出生到 ${endYears} 岁，背景色带和七条线是官方百分位 P3 到 P97 的参考范围。`;
   const footNote =
     metric === 'head'
       ? `背景七条线是官方 P3、P10、P25、P50、P75、P90、P97；头围参考标准仅到 3 岁${hasPointsBeyondStandard ? '，3 岁之后的测量点只展示数值，不做百分位换算' : ''}。`
@@ -542,7 +563,7 @@ export function GrowthChart({ metric, baby, records }: Props) {
             {meta.label}曲线 <span className="chart-unit" aria-hidden="true">{meta.unit}</span>
           </h2>
           <p className="chart-subtitle">
-            {noun} · {rangeLabel}
+            {isFoot ? `按日期 · 共 ${points.length} 次` : `${noun} · ${rangeLabel}`}
           </p>
         </div>
         <div className="chart-card__tools">
@@ -583,7 +604,7 @@ export function GrowthChart({ metric, baby, records }: Props) {
           viewBox={`0 0 ${vbW} ${vbH}`}
           role="img"
           aria-roledescription="可交互折线图"
-          aria-label={`${baby.name}的${meta.label}生长曲线，横轴从出生到 ${endYears} 岁，背景色带和七条线是官方百分位 P3 到 P97 的参考范围。${points.length ? '在图上左右滑动可以逐条查看测量点；双击图表可以全屏；聚焦后也可用左右方向键逐个查看，或者展开数据表。' : '还没有测量点。双击图表可以全屏。'}`}
+          aria-label={`${baby.name}的${meta.label}生长曲线，${axisDescription}${points.length ? '在图上左右滑动可以逐条查看测量点；双击图表可以全屏；聚焦后也可用左右方向键逐个查看，或者展开数据表。' : '还没有测量点。双击图表可以全屏。'}`}
           tabIndex={points.length ? 0 : -1}
           onPointerDown={onPointerDown}
           onPointerMove={onPointerMove}
@@ -619,26 +640,30 @@ export function GrowthChart({ metric, baby, records }: Props) {
             <g key={`y-${t}`}>
               <line x1={M.left} x2={M.left + PLOT_W} y1={yOf(t)} y2={yOf(t)} className="chart-grid" />
               <text x={M.left - 8} y={yOf(t) + 3.6} textAnchor="end" className="chart-axis-label">
-                {tickText(t)}
+                {formatValue(t)}
               </text>
             </g>
           ))}
 
-          {xTicks.map((m) => (
-            <text key={`x-${m}`} x={xOf(m)} y={vbH - 8} textAnchor="middle" className="chart-axis-label">
-              {m === 0 ? '出生' : `${m / 12}岁`}
+          {xTicks.map(({ x, label }) => (
+            <text key={x} x={x} y={vbH - 8} textAnchor="middle" className="chart-axis-label">
+              {label}
             </text>
           ))}
 
           <g clipPath={`url(#plot-clip-${metric})`}>
-            <path d={bandPath('p3', 'p97')} className="chart-band chart-band--outer" />
-            <path d={bandPath('p25', 'p75')} className="chart-band chart-band--inner" />
-            {REFERENCE_LINES.map((line) =>
-              line.key === 'p50' ? (
-                <path key={line.key} pathLength={1} d={linePath(line.key)} className={line.className} />
-              ) : (
-                <path key={line.key} d={linePath(line.key)} className={line.className} />
-              ),
+            {!isFoot && (
+              <>
+                <path d={bandPath('p3', 'p97')} className="chart-band chart-band--outer" />
+                <path d={bandPath('p25', 'p75')} className="chart-band chart-band--inner" />
+                {REFERENCE_LINES.map((line) =>
+                  line.key === 'p50' ? (
+                    <path key={line.key} pathLength={1} d={linePath(line.key)} className={line.className} />
+                  ) : (
+                    <path key={line.key} d={linePath(line.key)} className={line.className} />
+                  ),
+                )}
+              </>
             )}
             {points.length > 1 && (
               <path pathLength={1} d={measuredPath} className="chart-line chart-line--measured" />
@@ -716,7 +741,9 @@ export function GrowthChart({ metric, baby, records }: Props) {
               <span className="chart-tip__unit">{meta.unit}</span>
             </p>
             <p className="chart-tip__note">
-              {active.evaluation.status === 'ok'
+              {!active.evaluation
+                ? active.change ? `较上次 ${active.change}` : '首次记录'
+                : active.evaluation.status === 'ok'
                 ? `${LEVEL_META[active.evaluation.level].label} · 约第 ${active.evaluation.percentileText} 百分位`
                 : active.evaluation.status === 'out-of-range'
                   ? '超出参考标准覆盖的月龄，仅展示数值'
@@ -732,15 +759,21 @@ export function GrowthChart({ metric, baby, records }: Props) {
           <i className="legend-key legend-key--measured" />
           {baby.name}的测量
         </span>
-        <span className="legend-item">
-          <i className="legend-key legend-key--band" />
-          同龄{noun}参考范围
-        </span>
+        {!isFoot && (
+          <span className="legend-item">
+            <i className="legend-key legend-key--band" />
+            同龄{noun}参考范围
+          </span>
+        )}
       </div>
 
       <p className="chart-footnote">
-        <span className="chart-footnote__full">{footNote}</span>
-        <span className="chart-footnote__short">{shortFootNote}</span>
+        {isFoot ? '从脚后跟量到最长的脚趾，左右脚取较长的一边。' : (
+          <>
+            <span className="chart-footnote__full">{footNote}</span>
+            <span className="chart-footnote__short">{shortFootNote}</span>
+          </>
+        )}
       </p>
 
       {points.length > 0 && (
@@ -763,7 +796,7 @@ export function GrowthChart({ metric, baby, records }: Props) {
                 <tr>
                   <th scope="col">日期 · 年龄</th>
                   <th scope="col">{meta.labelWithUnit}</th>
-                  <th scope="col">位置</th>
+                  <th scope="col">{isFoot ? '较上次' : '位置'}</th>
                 </tr>
               </thead>
               <tbody>
@@ -775,7 +808,7 @@ export function GrowthChart({ metric, baby, records }: Props) {
                     </td>
                     <td>{formatValue(p.value)}</td>
                     <td>
-                      {p.evaluation.status === 'ok'
+                      {!p.evaluation ? p.change ?? '首次记录' : p.evaluation.status === 'ok'
                         ? `${LEVEL_META[p.evaluation.level].label} · ${p.evaluation.percentileText}%`
                         : '超出范围'}
                     </td>

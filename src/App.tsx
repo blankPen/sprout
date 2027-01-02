@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { METRICS, METRIC_META } from './lib/standards';
+import { METRIC_META, visibleMetrics } from './lib/standards';
 import { formatAge, formatDateTimeCN, formatMonthDayCN, todayISO } from './lib/age';
 import { formatValue } from './lib/format';
 import {
@@ -227,6 +227,18 @@ export default function App() {
     );
   }
 
+  const metrics = visibleMetrics(baby.metrics);
+  const activeMetric = metrics.includes(metric) ? metric : metrics[0];
+
+  function handleMetricsChange(next: Metric[]): SaveResult {
+    const updated = { ...state!, baby: { ...state!.baby, metrics: visibleMetrics(next) } };
+    const nextLibrary = replaceProfile(library, updated);
+    if (!saveLibrary(nextLibrary)) return { ok: false, message: '记录项目未保存，请检查本机存储空间。' };
+    setLibrary(nextLibrary);
+    setMetric(next.includes(activeMetric) ? activeMetric : next[0]);
+    return { ok: true };
+  }
+
   function handleSave(draft: RecordDraft): SaveResult {
     try {
       const nowIso = new Date().toISOString();
@@ -239,8 +251,8 @@ export default function App() {
       setRecordSheet(null);
       setFreshKey((k) => k + 1);
       setTab('home');
-      setMetric((prev) => (draft[prev] !== undefined ? prev : (METRICS.find((m) => draft[m] !== undefined) ?? prev)));
-      const parts = METRICS.filter((m) => draft[m] !== undefined).map(
+      setMetric((prev) => (draft[prev] !== undefined ? prev : (metrics.find((m) => draft[m] !== undefined) ?? prev)));
+      const parts = metrics.filter((m) => draft[m] !== undefined).map(
         (m) => `${METRIC_META[m].label} ${formatValue(draft[m] as number)} ${METRIC_META[m].unit}`,
       );
       const prefix = result.mode === 'created' ? '记好啦' : '已更新';
@@ -268,7 +280,7 @@ export default function App() {
     setLibrary(nextLibrary);
     setFreshKey((k) => k + 1);
     setTab('home');
-    setMetric((prev) => (record[prev] !== undefined ? prev : (METRICS.find((m) => record[m] !== undefined) ?? prev)));
+    setMetric((prev) => (record[prev] !== undefined ? prev : (metrics.find((m) => record[m] !== undefined) ?? prev)));
     showToast(`已恢复 ${formatMonthDayCN(record.date)} 的记录`);
     haptic();
   }
@@ -415,9 +427,9 @@ export default function App() {
     const rec = cleaned.record;
     const draft: RecordDraft = { date: rec.date };
     if (state!.records.some((r) => r.id === rec.id)) draft.id = rec.id;
-    if (rec.height !== undefined) draft.height = rec.height;
-    if (rec.weight !== undefined) draft.weight = rec.weight;
-    if (rec.head !== undefined) draft.head = rec.head;
+    for (const key of metrics) {
+      if (rec[key] !== undefined) draft[key] = rec[key];
+    }
     return handleSave(draft);
   }
 
@@ -496,9 +508,9 @@ export default function App() {
 
         <main id="main-content" className={`main${tab === 'home' ? ' main--home' : ''}`} tabIndex={-1}>
           {tab === 'home' ? (
-            <HomeView key={state.baby.id} state={state} metric={metric} onMetricChange={setMetric} freshKey={freshKey} />
+            <HomeView key={state.baby.id} state={state} metrics={metrics} metric={activeMetric} onMetricChange={setMetric} freshKey={freshKey} />
           ) : (
-            <HistoryView state={state} onEdit={(id) => setRecordSheet({ recordId: id })} onCreate={() => setRecordSheet({ initialDate: today })} />
+            <HistoryView state={state} metrics={metrics} onEdit={(id) => setRecordSheet({ recordId: id })} onCreate={() => setRecordSheet({ initialDate: today })} />
           )}
         </main>
 
@@ -533,6 +545,8 @@ export default function App() {
       {recordSheet && (
         <RecordSheet
           state={state}
+          metrics={metrics}
+          onMetricsChange={handleMetricsChange}
           today={today}
           recordId={recordSheet.recordId}
           initialDate={recordSheet.initialDate}
@@ -565,6 +579,8 @@ export default function App() {
       {settingsOpen && (
         <SettingsSheet
           state={state}
+          metrics={metrics}
+          onMetricsChange={handleMetricsChange}
           today={today}
           profileCount={library.profiles.length}
           totalRecords={library.profiles.reduce((n, p) => n + p.records.length, 0)}

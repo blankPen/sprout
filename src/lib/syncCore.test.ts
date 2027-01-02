@@ -34,6 +34,20 @@ function remote(over: Partial<RemoteItem>): RemoteItem {
 }
 
 describe('diffLibrary', () => {
+  it('syncs measurement choices with the baby and foot length with the record', () => {
+    const local = lib([{ id: 'r1', date: '2026-06-01' }]);
+    local.profiles[0].baby.metrics = ['foot'];
+    local.profiles[0].records[0].foot = 15.25;
+    const changes = diffLibrary(lib([]), local, 9000);
+    let target = lib([]);
+    for (const change of changes) {
+      const item = remote({ id: change.id, kind: change.kind });
+      target = applyHead(target, item, change.plaintext).library;
+    }
+    expect(target.profiles[0].baby.metrics).toEqual(['foot']);
+    expect(target.profiles[0].records[0].foot).toBe(15.25);
+  });
+
   it('turns a first upload into baby + record items', () => {
     const changes = diffLibrary(emptyLibrary(), lib([{ id: 'r1', date: '2026-12-19', height: 108.4 }]), 5000);
     expect(changes.find((c) => c.kind === 'baby')).toMatchObject({ id: 'b1', deleted: false, plaintext: { baby: { id: 'b1', name: '小芽' } } });

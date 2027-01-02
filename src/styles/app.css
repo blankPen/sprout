@@ -363,14 +363,14 @@ button:disabled {
 .metric-tabs {
   position: relative;
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(var(--metric-count), minmax(0, 1fr));
 }
 
 .metric-tabs__indicator {
   position: absolute;
   bottom: 0;
-  left: calc(var(--active-index, 0) * 100% / 3 + 4px);
-  width: calc(33.3333% - 8px);
+  left: calc(var(--active-index, 0) * 100% / var(--metric-count) + 4px);
+  width: calc(100% / var(--metric-count) - 8px);
   height: 4px;
   border-radius: 60% 45% 55% 34%;
   background: var(--pine);
@@ -431,10 +431,39 @@ button:disabled {
   height: 17px;
 }
 
+/* Give each measurement its own date without squeezing four labels side by side. */
+.metric-tabs[data-count="4"] .metric-tab {
+  position: relative;
+  min-width: 0;
+  padding-bottom: 23px;
+}
+
+.metric-tabs[data-count="4"] .metric-tab__when {
+  position: absolute;
+  bottom: 6px;
+  left: 50%;
+  transform: translateX(-50%);
+}
+
+.metric-tabs[data-count="4"] .metric-tab__value {
+  font-size: clamp(17px, 5cqi, 20px);
+  gap: 2px;
+}
+
+.metric-tabs[data-count="4"] .metric-tab__value.is-long,
+.entry__metric-value.is-long { font-size: 16px; }
+
+@media (max-width: 365px) {
+  .metric-tabs[data-count="4"] .metric-tab__value.is-long { font-size: 14px; }
+  .metric-tabs[data-count="4"] .metric-tab__value small { font-size: 10px; }
+}
+
 .metric-tab.is-active,
 .metric-tab:hover {
   color: var(--pine);
 }
+
+.metric-tab:focus-visible { outline-offset: -1px; }
 
 .metric-tab:active {
   transform: scale(.95);
@@ -520,6 +549,14 @@ button:disabled {
 /* Keep the same reading position as the child moves between illustrated pages. */
 .home[data-metric="weight"] { --scene: url(./orchard.svg); }
 .home[data-metric="head"] { --scene: url(./balloon.svg); }
+.home[data-metric="foot"] { --scene: url(./footsteps.svg); }
+
+.foot-guide p {
+  margin-top: 12px;
+  font-size: 14px;
+  line-height: 1.7;
+  color: var(--ink-soft);
+}
 
 .standing__when {
   color: #e1eed8;
@@ -1422,9 +1459,18 @@ button:disabled {
 
 .entry__metrics {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
   gap: 8px;
   width: 100%;
+}
+
+@media (max-width: 450px) {
+  .entry__metrics[data-count="4"] {
+    grid-auto-flow: row;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    row-gap: 14px;
+  }
 }
 
 .entry__metric {
@@ -2015,6 +2061,97 @@ button:disabled {
   flex: 1 1 0;
   min-width: 0;
   padding: 0 12px;
+}
+
+/* ---------- profile measurement choices ---------- */
+
+.profile-metrics {
+  margin: 20px 0 0;
+  border-top: 1px dashed var(--line-strong);
+  padding: 16px 0 0;
+}
+
+.profile-metrics h3 {
+  margin: 0 0 12px;
+  font-size: 15px;
+  color: var(--ink);
+}
+
+.record-options {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.record-options .sheet__lede { margin: 0; }
+
+.record-options__toggle {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  min-height: 44px;
+  border: 0;
+  padding: 0;
+  gap: 5px;
+  background: none;
+  color: var(--pine);
+  font-size: 13px;
+  font-weight: 650;
+}
+
+.record-options__toggle svg { transition: transform .24s var(--ease); }
+.record-options__toggle[aria-expanded="true"] svg { transform: rotate(180deg); }
+.record-options ~ .record-form { margin-top: 5px; }
+
+.metric-picker__options {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 7px;
+}
+
+.metric-picker__options button {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  align-items: center;
+  justify-content: center;
+  min-height: 65px;
+  border: 1px dashed var(--line-strong);
+  border-radius: 13px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 13px;
+  transition: background-color .2s var(--ease);
+}
+
+.metric-picker__options [aria-pressed="true"] {
+  border: 1px solid var(--sage);
+  background: #e4eedc;
+  color: var(--pine-deep);
+  font-weight: 650;
+}
+
+.metric-picker__options [aria-pressed="true"]::after {
+  content: '';
+  position: absolute;
+  top: 7px;
+  right: 6px;
+  width: 7px;
+  height: 3px;
+  border: solid var(--pine);
+  border-width: 0 0 2px 2px;
+  transform: rotate(-48deg);
+}
+
+.metric-picker__options [aria-pressed="false"] svg { filter: grayscale(1); opacity: .65; }
+.metric-picker__options button:disabled { cursor: default; opacity: 1; }
+.metric-picker__hint {
+  margin: 8px 0 12px;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.55;
 }
 
 /* ---------- record form ---------- */
@@ -5052,7 +5189,7 @@ button:disabled {
   }
 
   .app-frame--home .metric-tabs__indicator {
-    margin-left: calc(100% / 6 - 40px);
+    margin-left: calc(50% / var(--metric-count) - 40px);
     width: 72px;
   }
 

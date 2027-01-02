@@ -147,6 +147,12 @@ export function MeasureIcon({ metric }: { metric: Metric }) {
           <path d="M7 8q5-3 10 0l-2 5H9Z" fill="#fff9e4" />
           <path d="m12 12 2-3" />
         </>
+      ) : metric === 'foot' ? (
+        <>
+          <path d="M3 5q4 2 7-1l3 6q2 2 6 3 3 1 2 5H3q-2-5 0-13Z" fill="#82cddd" />
+          <path d="M3 16q10 1 18 0v3q-8 2-18 0Z" fill="#ffe7ad" />
+          <path d="m11 8-3 2m5 1-3 2M3 7l4 1" />
+        </>
       ) : (
         <>
           <path d="M3 10c0-8 18-8 18 0v6c0 7-18 7-18 0Z" fill="#ffa887" />

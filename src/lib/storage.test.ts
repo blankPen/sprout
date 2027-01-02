@@ -1,3 +1,4 @@
+import { visibleMetrics } from './standards';
 import { describe, expect, it } from 'vitest';
 import {
   STORAGE_KEY,
@@ -286,5 +287,51 @@ describe('dates and ages', () => {
   it('converts to exact decimal months for plotting and interpolation', () => {
     expect(ageInMonths('2022-04-19', '2027-01-01')).toBeCloseTo(1718 / 30.4375, 10);
     expect(ageInMonths('2022-04-19', '2025-07-17')).toBeCloseTo(38.932, 3);
+  });
+});
+
+describe('selectable measurements', () => {
+  const date = '2026-06-01';
+
+  it('stores a foot-only record and keeps the selection on this profile through a rename and reload', () => {
+    const first = defaultState();
+    first.baby.metrics = ['foot'];
+    const { state } = saveRecord(first, { date, foot: 13.456 }, NOW, id);
+    const renamed = updateBaby(state, { ...first.baby, name: '小豆' });
+    const next = replaceProfile(defaultLibrary(NOW), renamed, NOW);
+    const { library } = addProfile(next, { name: '小花', gender: 'girls', birthDate: date }, NOW, () => 'other');
+    const store = memoryStorage();
+    saveLibrary(library, store);
+    const loaded = loadLibrary(store);
+    expect(activeProfile(loaded).baby.metrics).toBeUndefined();
+    expect(loaded.profiles[0].baby).toMatchObject({ name: '小豆', metrics: ['foot'] });
+    expect(loaded.profiles[0].records[0]).toMatchObject({ date, foot: 13.46 });
+  });
+
+  it.each([undefined, 'id-1'])('keeps hidden values on same-day updates and allows clearing a visible field (id %s)', (recordId) => {
+    const { state } = saveRecord(defaultState(), { date, height: 81, weight: 10, head: 44, foot: 12.5 }, NOW, id);
+    state.baby.metrics = ['height', 'weight'];
+    const result = saveRecord(state, { id: recordId, date, height: 82 }, NOW);
+    expect(result.mode).toBe('updated');
+    expect(result.record).toMatchObject({ height: 82, head: 44, foot: 12.5 });
+    expect(result.record.weight).toBeUndefined();
+    expect(result.state.records).toHaveLength(1);
+  });
+
+  it('rejects invalid foot measurements', () => {
+    for (const foot of [0, -1, NaN, Infinity]) {
+      expect(() => saveRecord(defaultState(), { date, foot }, NOW, id)).toThrow(SaveError);
+    }
+  });
+
+  it('repairs invalid selections without enabling new fields on old profiles', () => {
+    const lib = defaultLibrary(NOW);
+    const baby = activeProfile(lib).baby;
+    expect(visibleMetrics(baby.metrics)).toEqual(['height', 'weight', 'head']);
+    for (const metrics of [[], ['bad'], ['foot', 'head', 'foot', 'other']]) {
+      const raw = { ...lib, profiles: [{ ...activeProfile(lib), baby: { ...baby, metrics } }] };
+      const loaded = sanitizeLibrary(raw);
+      expect(loaded?.profiles[0].baby.metrics).toEqual(metrics.includes('foot') ? ['head', 'foot'] : ['height', 'weight', 'head']);
+    }
   });
 });

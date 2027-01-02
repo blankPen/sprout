@@ -1,7 +1,7 @@
 import { MeasureIcon } from './Icons';
 import { useRef } from 'react';
 import type { CSSProperties } from 'react';
-import { METRICS, METRIC_META } from '../lib/standards';
+import { METRIC_META } from '../lib/standards';
 import type { Metric } from '../lib/standards';
 import type { GrowthRecord } from '../lib/storage';
 import { formatValue, latestWithMetric } from '../lib/format';
@@ -9,19 +9,20 @@ import { formatMonthDayCN } from '../lib/age';
 
 interface Props {
   records: GrowthRecord[];
+  metrics: Metric[];
   value: Metric;
   onChange: (m: Metric) => void;
 }
 
-/** Three measurements share one sliding ink underline. */
-export function MetricTabs({ records, value, onChange }: Props) {
+/** Visible measurements share one sliding ink underline. */
+export function MetricTabs({ records, metrics, value, onChange }: Props) {
   const refs = useRef<Record<string, HTMLButtonElement | null>>({});
 
   function onKeyDown(e: React.KeyboardEvent, index: number) {
     if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return;
     e.preventDefault();
     const dir = e.key === 'ArrowRight' ? 1 : -1;
-    const next = METRICS[(index + dir + METRICS.length) % METRICS.length];
+    const next = metrics[(index + dir + metrics.length) % metrics.length];
     onChange(next);
     refs.current[next]?.focus();
   }
@@ -31,10 +32,11 @@ export function MetricTabs({ records, value, onChange }: Props) {
       className="metric-tabs"
       role="tablist"
       aria-label="选择要查看的指标"
-      style={{ '--active-index': METRICS.indexOf(value) } as CSSProperties}
+      data-count={metrics.length}
+      style={{ '--metric-count': metrics.length, '--active-index': metrics.indexOf(value) } as CSSProperties}
     >
       <span className="metric-tabs__indicator" aria-hidden="true" />
-      {METRICS.map((m, i) => {
+      {metrics.map((m, i) => {
         const meta = METRIC_META[m];
         const latest = latestWithMetric(records, m);
         const active = value === m;
@@ -63,7 +65,7 @@ export function MetricTabs({ records, value, onChange }: Props) {
                 </span>
               )}
             </span>
-            <span className="metric-tab__value">
+            <span className={latest && formatValue(latest.value).length > 5 ? 'metric-tab__value is-long' : 'metric-tab__value'}>
               {latest ? (
                 <>
                   {formatValue(latest.value)}

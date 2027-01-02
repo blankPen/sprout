@@ -4,7 +4,8 @@
  * this library; cloud credentials live elsewhere and are never stored here.
  * Standards are read-only app data and are never stored here.
  */
-import type { Sex } from './standards';
+import { METRICS, visibleMetrics } from './standards';
+import type { Metric, Sex } from './standards';
 import { daysBetween, isValidISODate, todayISO } from './age';
 
 export const STORAGE_KEY = 'sprout.growth.v2';
@@ -15,14 +16,12 @@ export interface Baby {
   name: string;
   gender: Sex;
   birthDate: string; // YYYY-MM-DD
+  metrics?: Metric[]; // Ordered visible measurements, shared with this profile
 }
 
-export interface GrowthRecord {
+export interface GrowthRecord extends Partial<Record<Metric, number>> {
   id: string;
   date: string; // YYYY-MM-DD
-  height?: number; // cm
-  weight?: number; // kg
-  head?: number; // cm
   createdAt: string; // ISO timestamp
   updatedAt: string; // ISO timestamp
 }
@@ -86,10 +85,11 @@ function cleanRecord(raw: unknown): GrowthRecord | null {
     createdAt: typeof r.createdAt === 'string' ? r.createdAt : new Date(0).toISOString(),
     updatedAt: typeof r.updatedAt === 'string' ? r.updatedAt : new Date(0).toISOString(),
   };
-  if (isFinitePositive(r.height)) rec.height = r.height;
-  if (isFinitePositive(r.weight)) rec.weight = r.weight;
-  if (isFinitePositive(r.head)) rec.head = r.head;
-  if (rec.height === undefined && rec.weight === undefined && rec.head === undefined) return null;
+  for (const key of METRICS) {
+    const value = r[key];
+    if (isFinitePositive(value)) rec[key] = value;
+  }
+  if (!METRICS.some((key) => rec[key] !== undefined)) return null;
   return rec;
 }
 
@@ -103,6 +103,7 @@ export function sortRecords(records: GrowthRecord[]): GrowthRecord[] {
 function cleanBaby(rawBaby: unknown, fallback: Baby, today: string): Baby {
   const raw = (rawBaby && typeof rawBaby === 'object' ? rawBaby : {}) as Partial<Baby>;
   return {
+    ...(Array.isArray(raw.metrics) ? { metrics: visibleMetrics(raw.metrics) } : {}),
     id: typeof raw.id === 'string' && raw.id ? raw.id : fallback.id,
     name: typeof raw.name === 'string' && raw.name.trim() ? raw.name.trim().slice(0, 12) : fallback.name,
     gender: raw.gender === 'boys' || raw.gender === 'girls' ? raw.gender : fallback.gender,
@@ -282,13 +283,10 @@ export function findRecordByDate(state: GrowthState, date: string, excludeId?: s
   return state.records.find((r) => r.date === date && r.id !== excludeId);
 }
 
-export interface RecordDraft {
+export interface RecordDraft extends Partial<Record<Metric, number>> {
   /** Present when editing a known record. */
   id?: string;
   date: string;
-  height?: number;
-  weight?: number;
-  head?: number;
 }
 
 export type SaveErrorCode = 'INVALID_DATE' | 'DATE_TAKEN' | 'NOT_FOUND' | 'EMPTY' | 'INVALID_VALUE' | 'LAST_PROFILE';
@@ -317,35 +315,33 @@ export function saveRecord(
     throw new SaveError('INVALID_DATE', `日期不能早于出生日期（${state.baby.birthDate}）`);
   }
   if (draft.date > todayISO()) throw new SaveError('INVALID_DATE', '日期不能晚于今天');
-  const values: Pick<GrowthRecord, 'height' | 'weight' | 'head'> = {};
-  for (const key of ['height', 'weight', 'head'] as const) {
+  const values: Pick<GrowthRecord, Metric> = {};
+  for (const key of METRICS) {
     const v = draft[key];
     if (v === undefined) continue;
     if (!isFinitePositive(v)) throw new SaveError('INVALID_VALUE', '测量数值需要是大于 0 的数字');
     values[key] = Math.round(v * 100) / 100;
   }
-  if (values.height === undefined && values.weight === undefined && values.head === undefined) {
+  if (!METRICS.some((key) => values[key] !== undefined)) {
     throw new SaveError('EMPTY', '至少填写一项测量结果');
   }
 
-  if (draft.id) {
-    const existing = state.records.find((r) => r.id === draft.id);
-    if (!existing) throw new SaveError('NOT_FOUND', '没有找到要修改的记录');
-    const clash = findRecordByDate(state, draft.date, draft.id);
-    if (clash) throw new SaveError('DATE_TAKEN', `${draft.date} 已有一条记录，请换一个日期`);
+  const existing = draft.id ? state.records.find((r) => r.id === draft.id) : findRecordByDate(state, draft.date);
+  if (draft.id && !existing) throw new SaveError('NOT_FOUND', '没有找到要修改的记录');
+  if (existing) {
+    if (draft.id && findRecordByDate(state, draft.date, draft.id)) {
+      throw new SaveError('DATE_TAKEN', `${draft.date} 已有一条记录，请换一个日期`);
+    }
+    // A hidden field is absent from the form, not a request to clear its stored value.
+    const visible = visibleMetrics(state.baby.metrics);
+    for (const key of METRICS) {
+      if (!visible.includes(key) && values[key] === undefined && existing[key] !== undefined) {
+        values[key] = existing[key];
+      }
+    }
     const updated: GrowthRecord = { id: existing.id, date: draft.date, ...values, createdAt: existing.createdAt, updatedAt: nowIso };
     return {
       state: { ...state, records: sortRecords(state.records.map((r) => (r.id === existing.id ? updated : r))) },
-      record: updated,
-      mode: 'updated',
-    };
-  }
-
-  const sameDay = findRecordByDate(state, draft.date);
-  if (sameDay) {
-    const updated: GrowthRecord = { id: sameDay.id, date: sameDay.date, ...values, createdAt: sameDay.createdAt, updatedAt: nowIso };
-    return {
-      state: { ...state, records: sortRecords(state.records.map((r) => (r.id === sameDay.id ? updated : r))) },
       record: updated,
       mode: 'updated',
     };

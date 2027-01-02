@@ -47,6 +47,16 @@ describe('manual JSON backup', () => {
     expect(parsed?.summary.profileCount).toBe(2);
   });
 
+  it('keeps foot-only records even when foot length is hidden in the backed-up profile', () => {
+    const copy = structuredClone(library);
+    copy.profiles[0].baby.metrics = ['height', 'head'];
+    const record = copy.profiles[0].records[1];
+    delete record.height;
+    record.foot = 16.25;
+    const backup = buildBackupFile(copy, { id: 'd1', name: 'phone' });
+    expect(parseBackupFile(JSON.stringify(backup))?.library).toEqual(copy);
+  });
+
   it('rejects other formats, other versions, corrupt JSON and unusable libraries', () => {
     expect(parseBackupFile('not json')).toBeNull();
     expect(validateBackupFile(null)).toBeNull();
