@@ -330,8 +330,13 @@ def run():
         A.click('.sync-confirm .btn--danger')
         wait(lambda: '密钥第 2 代' in status_text(A), timeout=15, label='key rotated to epoch 2')
         log('after revoke:', ' '.join(status_text(A).split()))
-        A.wait_for_timeout(1200)
-        assert '已同步' in status_text(A), status_text(A)
+        # rotation + the follow-up sync take a few round-trips on a real network
+        wait(
+            lambda: '已同步' in status_text(A) and A.locator('dialog[open] .sync-status__btn:not([disabled])').count() > 0,
+            timeout=25,
+            label='A settled after revoke',
+        )
+        log('after revoke settled:', ' '.join(status_text(A).split()))
         devs = [A.locator('.sync-device').nth(i).inner_text().replace('\n', ' ') for i in range(A.locator('.sync-device').count())]
         for d in devs: log('A device:', d)
         assert any('爸爸的手机' in d and '已移除' in d for d in devs)
