@@ -3588,6 +3588,10 @@ button:disabled {
   color: var(--pine);
 }
 
+.sync-flash--warn {
+  color: var(--danger);
+}
+
 .sync-invite {
   display: flex;
   flex-direction: column;

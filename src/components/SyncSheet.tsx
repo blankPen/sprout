@@ -105,6 +105,7 @@ export function SyncSheet({ api, initialInvite, initialSub, onClose, onNotify }:
   const [busy, setBusy] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
   const [notices, setNotices] = useState<string | null>(null);
+  const [noticeWarn, setNoticeWarn] = useState(false);
   const [confirm, setConfirm] = useState<Confirm>(null);
   const [confirmDeviceId, setConfirmDeviceId] = useState<string | null>(null);
   const [showCode, setShowCode] = useState(false);
@@ -115,7 +116,8 @@ export function SyncSheet({ api, initialInvite, initialSub, onClose, onNotify }:
     void refresh();
   }, [refresh, api.activeSpace]);
 
-  const flash = useCallback((text: string) => {
+  const flash = useCallback((text: string, warn = false) => {
+    setNoticeWarn(warn);
     setNotices(text);
     window.setTimeout(() => setNotices((cur) => (cur === text ? null : cur)), 3200);
   }, []);
@@ -131,6 +133,7 @@ export function SyncSheet({ api, initialInvite, initialSub, onClose, onNotify }:
           : source
             ? '没能自动复制，已选中文字，请长按或按 Ctrl/⌘+C 复制'
             : '复制没有成功，请长按文字手动复制',
+        !ok,
       );
       window.setTimeout(() => setCopied(null), 2200);
     },
@@ -399,8 +402,8 @@ export function SyncSheet({ api, initialInvite, initialSub, onClose, onNotify }:
             {copied === 'code' ? '已复制' : '复制恢复码'}
           </button>
           {notices && (
-            <p className="sync-flash" role="status" aria-live="polite">
-              <CheckIcon size={16} />
+            <p className={`sync-flash${noticeWarn ? ' sync-flash--warn' : ''}`} role="status" aria-live="polite">
+              {!noticeWarn && <CheckIcon size={16} />}
               {notices}
             </p>
           )}
@@ -523,8 +526,8 @@ export function SyncSheet({ api, initialInvite, initialSub, onClose, onNotify }:
           </p>
         )}
         {notices && (
-          <p className="sync-flash" role="status" aria-live="polite">
-            <CheckIcon size={16} />
+          <p className={`sync-flash${noticeWarn ? ' sync-flash--warn' : ''}`} role="status" aria-live="polite">
+            {!noticeWarn && <CheckIcon size={16} />}
             {notices}
           </p>
         )}
