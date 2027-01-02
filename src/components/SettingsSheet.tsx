@@ -104,6 +104,7 @@ export function SettingsSheet({
   const [clearStep, setClearStep] = useState<0 | 1>(0);
   const [clearing, setClearing] = useState(false);
   const [clearError, setClearError] = useState<string | null>(null);
+  const dirty = name.trim() !== baby.name || gender !== baby.gender || birthDate !== baby.birthDate;
 
   async function confirmClearLocalCache() {
     if (clearing) return;
@@ -238,7 +239,7 @@ export function SettingsSheet({
       <div className="sheet__scroll">
         <header className="sheet__head">
           <h2 id="settings-title" className="sheet__title">
-            宝宝档案
+            档案与设置
           </h2>
           <p className="sheet__lede">
             {baby.name}现在的档案：{baby.gender === 'girls' ? '女宝宝' : '男宝宝'}，{formatAge(baby.birthDate, today)}。换成男宝宝或改出生日期，标准会跟着切换重算。
@@ -336,25 +337,6 @@ export function SettingsSheet({
           <ChevronRightIcon size={18} className="cloud-entry__chevron" />
         </button>
 
-        <section className="about-block" aria-labelledby="about-standard-title">
-          <h3 id="about-standard-title" className="about-block__title">
-            关于这份生长标准
-          </h3>
-          <p>
-            这里的百分位数据来自中华人民共和国卫生行业标准{' '}
-            <strong>WS/T 423—2022《7 岁以下儿童生长标准》</strong>（国家卫生健康委员会 2022-09-19 发布，2023-03-01
-            实施）附录里的{childWord}年龄别体重、年龄别身长/身高、年龄别头围数据。
-          </p>
-          <p>
-            标准表出生至 2 岁按月龄列示，2 岁后每 3 个月一档，身高和体重表列至 6 岁 9 个月（{growthMax} 月龄）；<strong>头围只公布到 3 岁（{headMax} 月龄）</strong>。测量时的月龄落在两档之间时，本应用按相邻两档的官方数值做线性换算；超出标准表范围的点只展示实测值，不延伸标准线，也不做百分位判定。曲线横轴只画到最近一次记录之后 1–2 岁（还没有记录时预览到 2 岁），不会把整张表都铺出来。
-          </p>
-          <p>
-            曲线背景里的七条线，是标准公布的 P3、P10、P25、P50、P75、P90、P97。连续的「约第 X 百分位」细化到 0.1，由这七个官方锚点换算估算，是约数，不代表标准本身公布了更细的精度；它的意思是大约有 X% 的同龄人低于这个测量值。五档位置（偏低 / 中等偏下 / 中等 / 中等偏上 / 偏高）对应标准里的「下 / 中下 / 中 / 中上 / 上」。年龄别体重只表示同年龄的体重位置，不等于胖瘦评价。
-          </p>
-          <p className="about-block__gentle">
-            这些描述只说明测量值在同龄同性别小朋友中的相对位置，不是健康或发育诊断。如果你对生长曲线有担心，请携记录咨询儿保医生。
-          </p>
-        </section>
 
         <section className="about-block" aria-labelledby="about-data-title">
           <h3 id="about-data-title" className="about-block__title">
@@ -541,6 +523,26 @@ export function SettingsSheet({
           </p>
         </section>
 
+        <details className="about-block about-block--fold">
+          <summary className="about-block__title about-block__summary">关于这份生长标准</summary>
+          <div className="about-block__body">
+            <p>
+              这里的百分位数据来自中华人民共和国卫生行业标准{' '}
+              <strong>WS/T 423—2022《7 岁以下儿童生长标准》</strong>（国家卫生健康委员会 2022-09-19 发布，2023-03-01
+              实施）附录里的{childWord}年龄别体重、年龄别身长/身高、年龄别头围数据。
+            </p>
+            <p>
+              标准表出生至 2 岁按月龄列示，2 岁后每 3 个月一档，身高和体重表列至 6 岁 9 个月（{growthMax} 月龄）；<strong>头围只公布到 3 岁（{headMax} 月龄）</strong>。测量时的月龄落在两档之间时，本应用按相邻两档的官方数值做线性换算；超出标准表范围的点只展示实测值，不延伸标准线，也不做百分位判定。曲线横轴只画到最近一次记录之后 1–2 岁（还没有记录时预览到 2 岁），不会把整张表都铺出来。
+            </p>
+            <p>
+              曲线背景里的七条线，是标准公布的 P3、P10、P25、P50、P75、P90、P97。连续的「约第 X 百分位」细化到 0.1，由这七个官方锚点换算估算，是约数，不代表标准本身公布了更细的精度；它的意思是大约有 X% 的同龄人低于这个测量值。五档位置（偏低 / 中等偏下 / 中等 / 中等偏上 / 偏高）对应标准里的「下 / 中下 / 中 / 中上 / 上」。年龄别体重只表示同年龄的体重位置，不等于胖瘦评价。
+            </p>
+            <p className="about-block__gentle">
+              这些描述只说明测量值在同龄同性别小朋友中的相对位置，不是健康或发育诊断。如果你对生长曲线有担心，请携记录咨询儿保医生。
+            </p>
+          </div>
+        </details>
+
         <a className="settings-star" href={APP_REPO_URL} target="_blank" rel="noopener noreferrer">
           <GithubIcon size={15} />
           <StarIcon size={13} fill="currentColor" />
@@ -549,11 +551,13 @@ export function SettingsSheet({
         <p className="settings-colophon">{APP_NAME} · {baby.name}的成长记录 · 本地优先</p>
       </div>
 
-      <footer className="sheet__foot">
-        <button type="submit" form="profile-form" className="btn btn--primary btn--block">
-          保存档案
-        </button>
-      </footer>
+      {dirty && (
+        <footer className="sheet__foot">
+          <button type="submit" form="profile-form" className="btn btn--primary btn--block">
+            保存档案
+          </button>
+        </footer>
+      )}
     </Sheet>
   );
 }

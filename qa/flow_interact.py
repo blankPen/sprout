@@ -265,7 +265,7 @@ with sync_playwright() as p:
 
     # data table opens with the newest measurement on top
     pg.evaluate("document.querySelector('.chart-data').open = true"); pg.wait_for_timeout(140)
-    rows = pg.evaluate("[...document.querySelectorAll('.chart-data tbody tr')].map(tr => tr.cells[0].textContent)")
+    rows = pg.evaluate("[...document.querySelectorAll('.chart-data tbody tr')].map(tr => tr.querySelector('.chart-data__date')?.textContent ?? tr.cells[0].textContent)")
     check('data table lists measurements newest first', len(rows) == 8 and rows == sorted(rows, reverse=True) and rows[0] == '2026-12-19' and rows[-1] == '2023-04-20', rows)
     cap = pg.evaluate("document.querySelector('.chart-data caption')?.textContent || ''")
     check('data table caption says reverse chronological', '按时间倒序' in cap, cap)

@@ -14,10 +14,11 @@ import {
   deleteRecord,
   replaceProfile,
   saveRecord,
+  sortRecords,
   switchProfile,
   updateBaby,
 } from './lib/storage';
-import type { GrowthLibrary, ProfileInput, RecordDraft } from './lib/storage';
+import type { GrowthLibrary, GrowthRecord, GrowthState, ProfileInput, RecordDraft } from './lib/storage';
 import type { Metric, Sex } from './lib/standards';
 import { APP_NAME } from './lib/brand';
 import { backupFilename, buildBackupFile } from './lib/backup';
@@ -63,10 +64,16 @@ interface RecordSheetRequest {
   initialDate?: string;
 }
 
+interface ToastAction {
+  label: string;
+  onClick: () => void;
+}
+
 interface Toast {
   id: number;
   text: string;
   leaving?: boolean;
+  action?: ToastAction;
 }
 
 function haptic(): void {
@@ -133,14 +140,15 @@ export default function App() {
     [],
   );
 
-  const showToast = useCallback((text: string) => {
+  const showToast = useCallback((text: string, action?: ToastAction) => {
     if (toastTimer.current) window.clearTimeout(toastTimer.current);
     if (toastExitTimer.current) window.clearTimeout(toastExitTimer.current);
-    setToast({ id: Date.now(), text });
+    setToast({ id: Date.now(), text, action });
+    // A toast with an action (undo) stays long enough to be tapped.
     toastTimer.current = window.setTimeout(() => {
       setToast((t) => (t ? { ...t, leaving: true } : t));
       toastExitTimer.current = window.setTimeout(() => setToast(null), 210);
-    }, 2800);
+    }, action ? 6000 : 2800);
   }, []);
 
   const openSync = useCallback((start?: 'create' | 'join') => {
@@ -250,7 +258,27 @@ export default function App() {
     }
   }
 
+  function undoDelete(record: GrowthRecord): void {
+    const current = getLibrary();
+    const currentState = activeProfile(current);
+    if (currentState.records.some((r) => r.id === record.id)) return;
+    const nowIso = new Date().toISOString();
+    const nextState: GrowthState = { ...currentState, records: sortRecords([...currentState.records, record]) };
+    const nextLibrary = replaceProfile(current, nextState, nowIso);
+    if (!saveLibrary(nextLibrary)) {
+      showToast('没能恢复这条记录，请再试一次');
+      return;
+    }
+    setLibrary(nextLibrary);
+    setFreshKey((k) => k + 1);
+    setTab('home');
+    setMetric((prev) => (record[prev] !== undefined ? prev : (METRICS.find((m) => record[m] !== undefined) ?? prev)));
+    showToast(`已恢复 ${formatMonthDayCN(record.date)} 的记录`);
+    haptic();
+  }
+
   function handleDelete(id: string): void {
+    const target = state!.records.find((r) => r.id === id);
     const nowIso = new Date().toISOString();
     const nextState = deleteRecord(state!, id);
     const nextLibrary = replaceProfile(library, nextState, nowIso);
@@ -261,7 +289,11 @@ export default function App() {
     setLibrary(nextLibrary);
     setRecordSheet(null);
     setFreshKey((k) => k + 1);
-    showToast('已删除这条记录');
+    if (target) {
+      showToast('已删除这条记录', { label: '撤销', onClick: () => undoDelete(target) });
+    } else {
+      showToast('已删除这条记录');
+    }
     haptic();
   }
 
@@ -437,7 +469,7 @@ export default function App() {
       <a className="skip-link" href="#main-content">
         跳到主要内容
       </a>
-      <div className={`app-frame${welcomeOpen ? ' app-frame--welcome' : ''}`}>
+      <div className={`app-frame${welcomeOpen ? ' app-frame--welcome' : tab === 'home' ? ' app-frame--home' : ''}`}>
         {welcomeOpen ? (
           <Welcome
             baby={baby}
@@ -597,9 +629,29 @@ export default function App() {
       )}
 
       {toast && (
-        <div className={`toast${toast.leaving ? ' is-leaving' : ''}`} role="status" aria-live="polite" key={toast.id}>
+        <div
+          className={`toast${toast.leaving ? ' is-leaving' : ''}${toast.action ? ' toast--action' : ''}`}
+          role="status"
+          aria-live="polite"
+          key={toast.id}
+        >
           <CheckIcon size={18} />
           <span>{toast.text}</span>
+          {toast.action && (
+            <button
+              type="button"
+              className="toast__action"
+              onClick={() => {
+                const run = toast.action?.onClick;
+                if (toastTimer.current) window.clearTimeout(toastTimer.current);
+                if (toastExitTimer.current) window.clearTimeout(toastExitTimer.current);
+                setToast(null);
+                run?.();
+              }}
+            >
+              {toast.action.label}
+            </button>
+          )}
         </div>
       )}
     </div>

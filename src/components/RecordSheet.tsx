@@ -187,6 +187,23 @@ export function RecordSheet({ state, today, recordId, initialDate, onClose, onSa
   const datePretty = date ? formatDateCN(date) : '';
   const deleteTarget = existingId ? state.records.find((r) => r.id === existingId) : undefined;
 
+  // The latest earlier measurement of each metric, shown under the input as a
+  // sanity check ("last time 104.8 cm") while typing a new value.
+  const previousByMetric: Record<FieldKey, GrowthRecord | undefined> = {
+    height: undefined,
+    weight: undefined,
+    head: undefined,
+  };
+  for (const r of state.records) {
+    if (r.id === existingId || r.date >= date) continue;
+    for (const k of METRICS) {
+      const v = r[k];
+      if (typeof v !== 'number' || !Number.isFinite(v)) continue;
+      const best = previousByMetric[k];
+      if (!best || r.date > best.date) previousByMetric[k] = r;
+    }
+  }
+
   return (
     <Sheet labelledBy="record-sheet-title" closeLabel="关掉记录面板" onClose={onClose} className="sheet--record">
       <div className="sheet__scroll">
@@ -269,6 +286,9 @@ export function RecordSheet({ state, today, recordId, initialDate, onClose, onSa
                 {dateIsToday ? '今天' : datePretty}
                 {!dateIsToday && date ? <em>{weekdayCN(date)}</em> : null}
               </span>
+              <span className="date-field__edit" aria-hidden="true">
+                更改
+              </span>
               <input
                 id="record-date"
                 type="date"
@@ -310,7 +330,7 @@ export function RecordSheet({ state, today, recordId, initialDate, onClose, onSa
                       inputMode="decimal"
                       autoComplete="off"
                       enterKeyHint={index === METRICS.length - 1 ? 'done' : 'next'}
-                      placeholder="—"
+                      placeholder="未填"
                       value={values[k]}
                       aria-invalid={invalid || undefined}
                       aria-describedby={describedBy}
@@ -334,6 +354,11 @@ export function RecordSheet({ state, today, recordId, initialDate, onClose, onSa
                       {meta.unit}
                     </span>
                   </div>
+                  {previousByMetric[k] && (
+                    <span className="measure-row__last">
+                      上次 {formatValue(previousByMetric[k]![k] as number)} {meta.unit} · {formatDateCN(previousByMetric[k]!.date)}
+                    </span>
+                  )}
                   {(warned || invalid) && (
                     <p id={noteId} className={`measure-row__note${invalid ? ' is-error' : ''}`} aria-live="polite">
                       {invalid

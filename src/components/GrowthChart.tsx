@@ -165,8 +165,11 @@ export function GrowthChart({ metric, baby, records }: Props) {
 
   const maxAge = rawPoints.length ? rawPoints[rawPoints.length - 1].ageMonths : null;
   // Only draw up to the latest measurement of this metric plus 1–2 years
-  // (0–2 years as a preview when there is nothing yet).
-  const axisMax = chartAxisMax(maxAge);
+  // (0–2 years as a preview when there is nothing yet). Head circumference has
+  // no reference data past 36 months, so a child still within the table stops
+  // the axis at 3 years instead of leaving an empty future band.
+  const rawAxisMax = chartAxisMax(maxAge);
+  const axisMax = metric === 'head' && maxAge !== null && maxAge <= stdMax ? Math.min(rawAxisMax, stdMax) : rawAxisMax;
   const visibleAnchors = anchors.filter((a) => a.month <= axisMax);
   const endAnchor = visibleAnchors[visibleAnchors.length - 1];
   const endMonth = endAnchor.month;
@@ -753,8 +756,7 @@ export function GrowthChart({ metric, baby, records }: Props) {
               </caption>
               <thead>
                 <tr>
-                  <th scope="col">日期</th>
-                  <th scope="col">年龄</th>
+                  <th scope="col">日期 · 年龄</th>
                   <th scope="col">{meta.labelWithUnit}</th>
                   <th scope="col">位置</th>
                 </tr>
@@ -762,13 +764,15 @@ export function GrowthChart({ metric, baby, records }: Props) {
               <tbody>
                 {[...points].reverse().map((p) => (
                   <tr key={p.record.id}>
-                    <td>{p.record.date}</td>
-                    <td>{formatAge(baby.birthDate, p.record.date)}</td>
+                    <td>
+                      <span className="chart-data__date">{p.record.date}</span>
+                      <span className="chart-data__age">{formatAge(baby.birthDate, p.record.date)}</span>
+                    </td>
                     <td>{formatValue(p.value)}</td>
                     <td>
                       {p.evaluation.status === 'ok'
-                        ? `${LEVEL_META[p.evaluation.level].label}（约第 ${p.evaluation.percentileText} 百分位）`
-                        : '—'}
+                        ? `${LEVEL_META[p.evaluation.level].label} · ${p.evaluation.percentileText}%`
+                        : '超出范围'}
                     </td>
                   </tr>
                 ))}

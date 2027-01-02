@@ -4,6 +4,7 @@ import { METRICS, METRIC_META } from '../lib/standards';
 import type { Metric } from '../lib/standards';
 import type { GrowthRecord } from '../lib/storage';
 import { formatValue, latestWithMetric } from '../lib/format';
+import { formatMonthDayCN } from '../lib/age';
 
 interface Props {
   records: GrowthRecord[];
@@ -52,7 +53,14 @@ export function MetricTabs({ records, value, onChange }: Props) {
             onClick={() => onChange(m)}
             onKeyDown={(e) => onKeyDown(e, i)}
           >
-            <span className="metric-tab__name">{meta.label}</span>
+            <span className="metric-tab__name">
+              {meta.label}
+              {latest && (
+                <span className="metric-tab__when" title={`最近一次测量：${latest.record.date}`}>
+                  {formatMonthDayCN(latest.record.date)}
+                </span>
+              )}
+            </span>
             <span className="metric-tab__value">
               {latest ? (
                 <>
