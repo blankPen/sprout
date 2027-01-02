@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from 'react';
-import { VOICE_ASSETS, VOICE_CACHE, VOICE_TOTAL_BYTES } from './voiceAssets';
+import { LEGACY_VOICE_CACHES, VOICE_ASSETS, VOICE_CACHE, VOICE_TOTAL_BYTES } from './voiceAssets';
 
 export type VoiceModelPhase = 'checking' | 'downloading' | 'ready' | 'error';
 
@@ -95,6 +95,14 @@ async function downloadMissing(): Promise<boolean> {
   return true;
 }
 
+async function dropLegacyCaches(): Promise<void> {
+  try {
+    await Promise.all(LEGACY_VOICE_CACHES.map((name) => caches.delete(name)));
+  } catch {
+    /* best effort: old cache only costs disk space */
+  }
+}
+
 function hookOnlineRetry(): void {
   if (onlineHooked || typeof window === 'undefined') return;
   onlineHooked = true;
@@ -117,6 +125,7 @@ export function startVoiceModelAutoDownload(): Promise<boolean> {
         return false;
       }
       if (await allCached()) {
+        await dropLegacyCaches();
         emit({ phase: 'ready', progress: 100 });
         return true;
       }
@@ -126,6 +135,7 @@ export function startVoiceModelAutoDownload(): Promise<boolean> {
         emit({ phase: 'error', progress: 0 });
         return false;
       }
+      await dropLegacyCaches();
       emit({ phase: 'ready', progress: 100 });
       return true;
     } catch {

@@ -48,6 +48,13 @@ describe('parseVoiceText', () => {
     expect(r.weight).toBe(17);
     expect(r.issues.some((s) => s.includes('身高'))).toBe(true);
   });
+  it('repairs common ASR homophones for measurement keywords', () => {
+    const head = parseVoiceText('投为四十九点四厘米', ctx);
+    expect(head.head).toBe(49.4);
+    expect(head.height).toBeUndefined();
+    expect(parseVoiceText('体众十七公斤', ctx).weight).toBe(17);
+    expect(parseVoiceText('身搞一百零八厘米', ctx).height).toBe(108);
+  });
   it('ignores unrelated speech', () => {
     const r = parseVoiceText('今天天气不错呀', ctx);
     expect(r.height).toBeUndefined();

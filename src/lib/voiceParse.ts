@@ -97,6 +97,11 @@ export function normalizeVoiceText(raw: string): string {
     const n = cnToNumber(match);
     return n === null ? match : String(n);
   });
+  // The recognizer often hears 头围 as 投为/头为 and 体重/身高 as near-homophones.
+  text = text
+    .replace(/(?:投|偷|透|筹|愁)[为位维威微胃围未味卫危]|头[为位维威微胃未味卫危]/g, '头围')
+    .replace(/体[众种]|提重|题重/g, '体重')
+    .replace(/身[搞稿]|深高|生高|声高/g, '身高');
   // 十七斤半 → 17.5斤
   text = text.replace(/(\d+(?:\.\d+)?)\s*斤半/g, (_m, n: string) => `${Number(n) + 0.5}斤`);
   // 1米08 / 1米8 / 1.08米 / 0.8m → centimetres

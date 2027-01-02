@@ -63,17 +63,17 @@ async function init(): Promise<void> {
   }
   loadVirtualData({ module, virtualData });
 
-  const makeConfig = (modelType: string) => ({
-    type: OnlineRecognizerTypes.Transducer,
+  recognizer = createOnlineRecognizer(module, {
+    type: OnlineRecognizerTypes.Zipformer2CTC,
     featConfig: { sampleRate: 16000, featureDim: 80 },
     modelConfig: {
-      transducer: { encoder: '/encoder.onnx', decoder: '/decoder.onnx', joiner: '/joiner.onnx' },
+      zipformer2Ctc: { model: '/model.onnx' },
       tokens: '/tokens.txt',
       numThreads: 1,
       provider: 'cpu',
       debug: 0,
-      modelType,
-      modelingUnit: 'cjkchar',
+      modelType: '',
+      modelingUnit: 'bbpe',
     },
     decodingMethod: 'greedy_search',
     maxActivePaths: 4,
@@ -82,11 +82,6 @@ async function init(): Promise<void> {
     rule2MinTrailingSilence: 1.2,
     rule3MinUtteranceLength: 20,
   });
-  try {
-    recognizer = createOnlineRecognizer(module, makeConfig('zipformer2'));
-  } catch {
-    recognizer = createOnlineRecognizer(module, makeConfig(''));
-  }
   post({ type: 'ready' });
 }
 
