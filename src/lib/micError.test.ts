@@ -11,6 +11,8 @@ describe('describeMicError', () => {
     expect(p.kind).toBe('denied');
     expect(p.message).toContain('系统设置');
     expect(p.steps.join('\n')).toContain('应用管理');
+    expect(p.steps.join('\n')).toContain('录音');
+    expect(p.steps.join('\n')).toContain('小米');
     expect(p.steps.join('\n')).toContain('小芽日记');
     expect(p.steps.join('\n')).toContain('再说一次');
   });
