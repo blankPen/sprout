@@ -494,13 +494,14 @@ export function SyncSheet({ api, initialSub, onClose, onNotify }: Props) {
   /* ---------- family space ---------- */
   const status = statusLine(api);
   const session = api.session;
-  const devices = api.family?.devices ?? [];
+  // Removed devices are gone for good: only active devices stay in the list.
+  const devices = (api.family?.devices ?? []).filter((d) => d.status === 'active');
   const members = api.family?.members ?? [];
   const ownerMemberIds = new Set(members.filter((m) => m.role === 'owner').map((m) => m.id));
   const fk = session ? (session.keys[String(session.keyEpoch)] ?? Object.values(session.keys).sort().pop()) : undefined;
   const pendingError = api.phase === 'error' && api.error ? api.error : null;
   const isOwner = session?.role === 'owner';
-  const activeDevices = devices.filter((d) => d.status === 'active');
+  const activeDevices = devices;
 
   return (
     <Sheet labelledBy="sync-title" closeLabel="关掉家庭同步" onClose={onClose} className="sheet--sync">
@@ -604,10 +605,10 @@ export function SyncSheet({ api, initialSub, onClose, onNotify }: Props) {
                 const self = d.id === session?.deviceId;
                 const mine = d.memberId === session?.memberId;
                 const name = api.deviceNames[d.id] ?? '设备';
-                const canRevoke = !self && d.status === 'active' && (isOwner || mine) && api.phase !== 'revoked';
+                const canRevoke = !self && (isOwner || mine) && api.phase !== 'revoked';
                 const confirming = confirm === 'revoke' && confirmDeviceId === d.id;
                 return (
-                  <li key={d.id} className={`sync-device${d.status === 'revoked' ? ' is-revoked' : ''}`}>
+                  <li key={d.id} className="sync-device">
                     <div className="sync-device__row">
                       <span className="sync-device__avatar" aria-hidden="true">
                         {name.slice(0, 1)}
@@ -618,14 +619,9 @@ export function SyncSheet({ api, initialSub, onClose, onNotify }: Props) {
                           {self && <em className="sync-tag sync-tag--self">本机</em>}
                           {!self && mine && <em className="sync-tag">我的设备</em>}
                           {ownerMemberIds.has(d.memberId) && <em className="sync-tag">创建者</em>}
-                          {d.status === 'revoked' && <em className="sync-tag sync-tag--off">已移除</em>}
                         </span>
                         <span className="sync-device__meta">
-                          {d.status === 'revoked'
-                            ? `已于 ${d.revokedAt ? formatDateTimeCN(new Date(d.revokedAt).toISOString()) : '之前'} 移除`
-                            : d.lastSeenAt
-                              ? `最近活跃 ${formatDateTimeCN(new Date(d.lastSeenAt).toISOString())}`
-                              : '还没同步过'}
+                          {d.lastSeenAt ? `最近活跃 ${formatDateTimeCN(new Date(d.lastSeenAt).toISOString())}` : '还没同步过'}
                         </span>
                       </span>
                       {canRevoke && !confirming && (

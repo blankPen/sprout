@@ -418,7 +418,15 @@ def run():
         log('after revoke settled:', ' '.join(status_text(A).split()))
         devs = [A.locator('.sync-device').nth(i).inner_text().replace('\n', ' ') for i in range(A.locator('.sync-device').count())]
         for d in devs: log('A device:', d)
-        assert any('爸爸的手机' in d and '已移除' in d for d in devs)
+        assert len(devs) == 2, devs
+        assert not any('爸爸的手机' in d for d in devs), ('removed device must disappear from the list', devs)
+        assert A.locator('.sync-device:has-text("已移除")').count() == 0
+        # the API itself no longer lists revoked devices
+        fam_api = A.evaluate("""async (tok) => {
+          const r = await fetch('/api/v1/family', { headers: { authorization: 'Bearer ' + tok } });
+          return await r.json();
+        }""", list(idb_sessions(A).values())[0]['token'])
+        assert [d['status'] for d in fam_api['devices']] == ['active', 'active'], fam_api['devices']
         sa = list(idb_sessions(A).values())
         assert len(sa) == 1 and sa[0]['keyEpoch'] == 1 and list(sa[0]['keys'].keys()) == ['1'], ('key must not rotate on revoke', sa[0].get('keyEpoch'), list(sa[0]['keys'].keys()))
         A.screenshot(path=os.path.join(SHOTS, 'sync-after-revoke-390.png'))

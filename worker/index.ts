@@ -333,7 +333,7 @@ async function getFamily(env: Env, me: DeviceRow): Promise<Response> {
     env.DB.prepare('SELECT id, seq, key_epoch, created_at FROM families WHERE id = ?').bind(me.family_id).first<{ id: string; seq: number; key_epoch: number; created_at: number }>(),
     env.DB.prepare('SELECT id, role, status, created_at FROM members WHERE family_id = ? ORDER BY created_at ASC').bind(me.family_id).all<{ id: string; role: string; status: string; created_at: number }>(),
     env.DB
-      .prepare('SELECT id, member_id, pubkey, name_iv, name_cipher, status, created_at, last_seen_at, revoked_at FROM devices WHERE family_id = ? ORDER BY created_at ASC')
+      .prepare("SELECT id, member_id, pubkey, name_iv, name_cipher, status, created_at, last_seen_at, revoked_at FROM devices WHERE family_id = ? AND status = 'active' ORDER BY created_at ASC")
       .bind(me.family_id)
       .all<{ id: string; member_id: string; pubkey: string; name_iv: string; name_cipher: string; status: string; created_at: number; last_seen_at: number | null; revoked_at: number | null }>(),
   ]);
