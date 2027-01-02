@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useState } from 'react';
 import type { FormEvent } from 'react';
 import { METRICS, METRIC_META } from '../lib/standards';
 import type { Metric } from '../lib/standards';
@@ -8,10 +8,6 @@ import type { GrowthRecord, GrowthState, RecordDraft } from '../lib/storage';
 import type { HistoryEntry } from '../lib/sync';
 import { formatValue } from '../lib/format';
 import { Sheet } from './Sheet';
-import { VoiceBubble } from './VoiceBubble';
-import type { VoicePhase } from '../hooks/useVoiceDictation';
-import type { MicProblemKind } from '../lib/micError';
-import type { VoiceParseResult } from '../lib/voiceParse';
 
 export interface SaveResult {
   ok: boolean;
@@ -28,17 +24,6 @@ interface Props {
   onClose: () => void;
   onSave: (draft: RecordDraft) => SaveResult;
   onDelete: (id: string) => void;
-  /** Live dictation session opened by long-pressing 记一笔. */
-  voice?: {
-    phase: VoicePhase;
-    transcript: string;
-    parsed: VoiceParseResult | null;
-    error: string | null;
-    errorKind?: MicProblemKind | null;
-    errorSteps?: string[];
-    onStop: () => void;
-    onRetry: () => void;
-  };
   /** Family sync only: previous server-archived versions of this record. */
   history?: {
     load: () => Promise<HistoryEntry[]>;
@@ -86,7 +71,7 @@ function historySummary(entry: HistoryEntry): string {
   return parts.join(' · ');
 }
 
-export function RecordSheet({ state, today, recordId, initialDate, voice, onClose, onSave, onDelete, history }: Props) {
+export function RecordSheet({ state, today, recordId, initialDate, onClose, onSave, onDelete, history }: Props) {
   const explicit = recordId ? state.records.find((r) => r.id === recordId) : undefined;
   const initialExisting = explicit ?? (initialDate ? findRecordByDate(state, initialDate) : undefined);
   const initialSource: GrowthRecord | undefined = explicit ?? initialExisting;
@@ -105,34 +90,6 @@ export function RecordSheet({ state, today, recordId, initialDate, voice, onClos
   const [historyLoading, setHistoryLoading] = useState(false);
   const [historyEntries, setHistoryEntries] = useState<HistoryEntry[] | null>(null);
   const [historyError, setHistoryError] = useState<string | null>(null);
-  // Fields the user has typed into by hand always win over later voice results.
-  const voiceTouched = useRef<Set<FieldKey>>(new Set());
-  const dateTouched = useRef(false);
-  const [voiceFilled, setVoiceFilled] = useState<Set<FieldKey>>(new Set());
-
-  useEffect(() => {
-    const v = voice?.parsed;
-    if (!v) return;
-    if (v.date && !dateTouched.current) {
-      setDate(v.date);
-    }
-    const filled: FieldKey[] = [];
-    for (const k of METRICS) {
-      const num = v[k];
-      if (typeof num !== 'number' || !Number.isFinite(num)) continue;
-      if (voiceTouched.current.has(k)) continue;
-      const text = String(num);
-      filled.push(k);
-      setValues((prev) => (prev[k] === text ? prev : { ...prev, [k]: text }));
-    }
-    if (filled.length > 0) {
-      setVoiceFilled((prev) => {
-        const next = new Set(prev);
-        for (const k of filled) next.add(k);
-        return next;
-      });
-    }
-  }, [voice?.parsed]);
 
   async function toggleHistory() {
     if (!history) return;
@@ -171,7 +128,6 @@ export function RecordSheet({ state, today, recordId, initialDate, voice, onClos
   }
 
   function handleDate(next: string) {
-    dateTouched.current = true;
     setFormError(null);
     setAttempted(false);
     setDate(next);
@@ -257,23 +213,6 @@ export function RecordSheet({ state, today, recordId, initialDate, voice, onClos
           </h2>
           <p className="sheet__lede">{subtitle}</p>
         </header>
-
-        {voice && (
-          <VoiceBubble
-            phase={voice.phase}
-            transcript={voice.transcript}
-            matched={Boolean(
-              voice.parsed &&
-                (voice.parsed.height !== undefined || voice.parsed.weight !== undefined || voice.parsed.head !== undefined),
-            )}
-            error={voice.error}
-            errorKind={voice.errorKind}
-            errorSteps={voice.errorSteps}
-            issues={voice.parsed?.issues ?? []}
-            onStop={voice.onStop}
-            onRetry={voice.onRetry}
-          />
-        )}
 
         {explicit && history && (
           <div className="record-history-wrap">
@@ -377,14 +316,10 @@ export function RecordSheet({ state, today, recordId, initialDate, voice, onClos
               const noteId = `${k}-note`;
               const describedBy = invalid ? `${noteId} invalid` : warned ? noteId : undefined;
               return (
-                <div
-                  key={k}
-                  className={`measure-row${warned ? ' has-warning' : ''}${invalid ? ' has-error' : ''}${voiceFilled.has(k) ? ' is-voice-filled' : ''}`}
-                >
+                <div key={k} className={`measure-row${warned ? ' has-warning' : ''}${invalid ? ' has-error' : ''}`}>
                   <label htmlFor={`measure-${k}`} className="measure-row__label">
                     {meta.label}
-                    {k === 'head' && !voiceFilled.has(k) && <span className="measure-row__optional">选填</span>}
-                    {voiceFilled.has(k) && <span className="measure-row__voice-tag">语音填入</span>}
+                    {k === 'head' && <span className="measure-row__optional">选填</span>}
                     <span className="sr-only">（{meta.unit === 'cm' ? '厘米' : '千克'}）</span>
                   </label>
                   <div className="measure-row__input">
@@ -399,16 +334,9 @@ export function RecordSheet({ state, today, recordId, initialDate, voice, onClos
                       value={values[k]}
                       aria-invalid={invalid || undefined}
                       aria-describedby={describedBy}
-                      autoFocus={k === 'height' && !explicit && !voice}
-                      data-sheet-autofocus={k === 'height' && !explicit && !voice ? '' : undefined}
+                      autoFocus={k === 'height' && !explicit}
+                      data-sheet-autofocus={k === 'height' && !explicit ? '' : undefined}
                       onChange={(e) => {
-                        voiceTouched.current.add(k);
-                        setVoiceFilled((prev) => {
-                          if (!prev.has(k)) return prev;
-                          const next = new Set(prev);
-                          next.delete(k);
-                          return next;
-                        });
                         setFormError(null);
                         setValues((prev) => ({ ...prev, [k]: sanitizeDecimal(e.target.value, meta.decimals) }));
                       }}

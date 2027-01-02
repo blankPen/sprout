@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { PointerEvent as ReactPointerEvent } from 'react';
 import { METRICS, METRIC_META } from './lib/standards';
 import { formatAge, formatDateTimeCN, formatMonthDayCN, todayISO } from './lib/age';
 import { formatValue } from './lib/format';
@@ -27,9 +26,6 @@ import type { HistoryEntry } from './lib/sync';
 import { getLibrary, saveLibrary } from './lib/repo';
 import { clearLocalSiteData } from './lib/reset';
 import { useFamilySync } from './hooks/useFamilySync';
-import { useVoiceDictation } from './hooks/useVoiceDictation';
-import { getVoiceModelState, retryVoiceModel, startVoiceModelAutoDownload, subscribeVoiceModel, useVoiceModelState } from './lib/voiceModel';
-import { ensureVoiceEngine } from './lib/voiceEngine';
 import { BrandMark } from './components/BrandMark';
 import { GrowthIcon, LedgerIcon, PlusIcon, CheckIcon, ChevronDownIcon, CloudIcon } from './components/Icons';
 import { HomeView } from './components/HomeView';
@@ -62,8 +58,6 @@ function isPlaceholderLibrary(lib: GrowthLibrary): boolean {
 interface RecordSheetRequest {
   recordId?: string;
   initialDate?: string;
-  /** Opened by long-pressing 记一笔: show the live voice bubble. */
-  voice?: boolean;
 }
 
 interface ToastAction {
@@ -152,36 +146,6 @@ export default function App() {
       toastExitTimer.current = window.setTimeout(() => setToast(null), 210);
     }, action ? 6000 : 2800);
   }, []);
-
-  const voiceModel = useVoiceModelState();
-  const voice = useVoiceDictation({ today, birthDate: state?.baby.birthDate ?? today });
-  const longPressTimer = useRef<number | null>(null);
-  const longPressTriggered = useRef(false);
-  const pressOrigin = useRef<{ x: number; y: number } | null>(null);
-
-  // Entering the app immediately starts caching the offline speech pack; once
-  // it is ready the recognizer is warmed up so the first long-press is instant.
-  useEffect(() => {
-    if (welcomeOpen) return;
-    let cancelled = false;
-    let downloadedDuringRun = false;
-    const unsubscribe = subscribeVoiceModel(() => {
-      if (getVoiceModelState().phase === 'downloading') downloadedDuringRun = true;
-    });
-    void startVoiceModelAutoDownload().then((ok) => {
-      if (cancelled || !ok) return;
-      if (downloadedDuringRun) showToast('语音输入已就绪，长按「记一笔」试试');
-    });
-    return () => {
-      cancelled = true;
-      unsubscribe();
-    };
-  }, [welcomeOpen, showToast]);
-
-  useEffect(() => {
-    if (welcomeOpen || voiceModel.phase !== 'ready') return;
-    void ensureVoiceEngine().catch(() => undefined);
-  }, [welcomeOpen, voiceModel.phase]);
 
   const openSync = useCallback((start?: 'create' | 'join') => {
     setSyncStart(start ?? null);
@@ -272,7 +236,6 @@ export default function App() {
         return { ok: false, message: '没能写入本机存储，请检查浏览器是否禁用了网站数据或空间已满。' };
       }
       setLibrary(nextLibrary);
-      voice.cancel();
       setRecordSheet(null);
       setFreshKey((k) => k + 1);
       setTab('home');
@@ -320,7 +283,6 @@ export default function App() {
       return;
     }
     setLibrary(nextLibrary);
-    voice.cancel();
     setRecordSheet(null);
     setFreshKey((k) => k + 1);
     if (target) {
@@ -459,54 +421,6 @@ export default function App() {
     return handleSave(draft);
   }
 
-  function clearLongPress(): void {
-    if (longPressTimer.current !== null) {
-      window.clearTimeout(longPressTimer.current);
-      longPressTimer.current = null;
-    }
-    pressOrigin.current = null;
-  }
-
-  function handleLongPressTrigger(): void {
-    const model = getVoiceModelState();
-    if (model.phase === 'downloading' || model.phase === 'checking') {
-      if (model.phase === 'checking') void startVoiceModelAutoDownload();
-      const detail = model.phase === 'downloading' ? `（${model.progress}%）` : '';
-      showToast(`语音包还在下载${detail}，下载好就能长按说话记`);
-      return;
-    }
-    if (model.phase === 'error') {
-      showToast('语音包还没下载好，正在重新下载…');
-      void retryVoiceModel().then((ok) => {
-        if (ok) showToast('语音包已就绪，再长按一次「记一笔」');
-        else showToast('语音包下载失败，联网后再试试');
-      });
-      return;
-    }
-    haptic();
-    setRecordSheet({ initialDate: today, voice: true });
-    void voice.start();
-  }
-
-  function onCtaPointerDown(e: ReactPointerEvent<HTMLButtonElement>): void {
-    if (e.pointerType === 'mouse' && e.button !== 0) return;
-    clearLongPress();
-    longPressTriggered.current = false;
-    pressOrigin.current = { x: e.clientX, y: e.clientY };
-    longPressTimer.current = window.setTimeout(() => {
-      longPressTimer.current = null;
-      pressOrigin.current = null;
-      longPressTriggered.current = true;
-      handleLongPressTrigger();
-    }, 450);
-  }
-
-  function onCtaPointerMove(e: ReactPointerEvent<HTMLButtonElement>): void {
-    const origin = pressOrigin.current;
-    if (!origin) return;
-    if (Math.hypot(e.clientX - origin.x, e.clientY - origin.y) > 10) clearLongPress();
-  }
-
   const recordHistory =
     family.activeSpace !== 'local' && recordSheet?.recordId
       ? {
@@ -598,23 +512,7 @@ export default function App() {
             <GrowthIcon size={23} />
             <span>成长</span>
           </button>
-          <button
-            type="button"
-            className="dock__cta"
-            onPointerDown={onCtaPointerDown}
-            onPointerMove={onCtaPointerMove}
-            onPointerUp={clearLongPress}
-            onPointerCancel={clearLongPress}
-            onPointerLeave={clearLongPress}
-            onContextMenu={(e) => e.preventDefault()}
-            onClick={() => {
-              if (longPressTriggered.current) {
-                longPressTriggered.current = false;
-                return;
-              }
-              setRecordSheet({ initialDate: today });
-            }}
-          >
+          <button type="button" className="dock__cta" onClick={() => setRecordSheet({ initialDate: today })}>
             <PlusIcon size={20} />
             <span>记一笔</span>
           </button>
@@ -638,27 +536,10 @@ export default function App() {
           today={today}
           recordId={recordSheet.recordId}
           initialDate={recordSheet.initialDate}
-          onClose={() => {
-            voice.cancel();
-            setRecordSheet(null);
-          }}
+          onClose={() => setRecordSheet(null)}
           onSave={handleSave}
           onDelete={handleDelete}
           history={recordHistory}
-          voice={
-            recordSheet.voice
-              ? {
-                  phase: voice.phase,
-                  transcript: voice.transcript,
-                  parsed: voice.parsed,
-                  error: voice.error,
-                  errorKind: voice.errorKind,
-                  errorSteps: voice.errorSteps,
-                  onStop: () => void voice.stop(),
-                  onRetry: () => void voice.start(),
-                }
-              : undefined
-          }
         />
       )}
 
