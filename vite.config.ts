@@ -28,6 +28,10 @@ export default defineConfig({
       workbox: {
         globPatterns: ['**/*.{js,css,html,woff2,png,svg,webmanifest}'],
         navigateFallback: '/index.html',
+        // Only the app shell is an SPA route. Typing an API URL into the address
+        // bar is a navigation request too — let /api/* reach the Worker instead
+        // of answering it with the cached index.html.
+        navigateFallbackDenylist: [/^\/api\//],
         cleanupOutdatedCaches: true,
         clientsClaim: true,
         skipWaiting: true
