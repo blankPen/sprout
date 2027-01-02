@@ -25,8 +25,9 @@ export interface FamilySession {
   deviceId: string;
   token: string;
   role: 'owner' | 'parent';
-  publicKey: string;
-  privateKeyJwk: JsonWebKey;
+  /** Legacy fields from the old ECDH key-envelope flow; no longer written. */
+  publicKey?: string;
+  privateKeyJwk?: JsonWebKey;
   keyEpoch: number;
   /** epoch (as string) → family key (base64url). Old epochs stay for reading old items. */
   keys: Record<string, string>;

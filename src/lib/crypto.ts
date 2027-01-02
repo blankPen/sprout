@@ -6,25 +6,15 @@
  *  - Family key (FK): 32 random bytes, shared by every device of a family.
  *  - Item cipher: AES-GCM-256 with a key derived from FK via HKDF; the AAD
  *    binds family, item id and kind so ciphertexts cannot be swapped.
- *  - Key envelope: FK encrypted to one device's ECDH P-256 public key.
+ *  - Pairing code: 6 digits shown to the user. The family keyring is sealed
+ *    with a PBKDF2-SHA256 key derived from the code (random salt); the server
+ *    only stores a separate slow-KDF lookup value and the sealed keyring.
  *  - Recovery code: the FK itself, grouped, shown once when a family is made.
  */
 
 export interface Cipher {
   iv: string;
   ciphertext: string;
-}
-
-export interface WrappedKey {
-  iv: string;
-  wrappedKey: string;
-}
-
-export interface DeviceKeypair {
-  /** Raw uncompressed P-256 public point, base64. */
-  publicKey: string;
-  /** Private key as JWK for IndexedDB storage. */
-  privateKeyJwk: JsonWebKey;
 }
 
 const te = new TextEncoder();
@@ -130,74 +120,111 @@ export async function decryptItem<T = unknown>(fk: string, familyId: string, ite
   return JSON.parse(td.decode(buf)) as T;
 }
 
-/* ---------- device identity & key envelopes ---------- */
+/* ---------- 6-digit pairing codes ---------- */
 
-export async function generateDeviceKeypair(): Promise<DeviceKeypair> {
-  const pair = (await subtle().generateKey({ name: 'ECDH', namedCurve: 'P-256' }, true, ['deriveBits'])) as CryptoKeyPair;
-  const publicKey = bytesToB64(new Uint8Array(await subtle().exportKey('raw', pair.publicKey)));
-  const privateKeyJwk = await subtle().exportKey('jwk', pair.privateKey);
-  return { publicKey, privateKeyJwk };
+export const PAIRING_ITERATIONS = 310000;
+/** Fixed public salt for the deterministic lookup value sent to the server. */
+const PAIR_LOOKUP_SALT = 'sprout-pair-lookup:v1';
+const PAIR_WRAP_AAD = 'sprout-pair-wrap:v1';
+
+export interface PairingWrap {
+  /** Random salt, base64url (16 bytes). */
+  salt: string;
+  /** AES-GCM IV, base64 (12 bytes). */
+  iv: string;
+  /** AES-GCM ciphertext of the keyring JSON, base64. */
+  cipher: string;
+  iterations: number;
 }
 
-async function importPrivateKey(jwk: JsonWebKey): Promise<CryptoKey> {
-  return subtle().importKey('jwk', jwk, { name: 'ECDH', namedCurve: 'P-256' }, false, ['deriveBits']);
+export interface KeyringPayload {
+  keyEpoch: number;
+  keys: Record<string, string>;
 }
 
-async function importPublicKey(rawB64: string): Promise<CryptoKey> {
-  return subtle().importKey('raw', toBuffer(b64ToBytes(rawB64)), { name: 'ECDH', namedCurve: 'P-256' }, false, []);
+/** Uniform random 6-digit code (leading zeros kept). */
+export function generatePairingCode(): string {
+  const buf = new Uint8Array(4);
+  const limit = 4_000_000_000; // 2^32 - (2^32 % 1_000_000)
+  for (;;) {
+    crypto.getRandomValues(buf);
+    const v = ((buf[0] << 24) | (buf[1] << 16) | (buf[2] << 8) | buf[3]) >>> 0;
+    if (v < limit) return String(v % 1_000_000).padStart(6, '0');
+  }
 }
 
-async function envelopeKey(myPrivateJwk: JsonWebKey, otherPublicB64: string, familyId: string, epoch: number, recipientDeviceId: string, usage: 'wrap' | 'unwrap'): Promise<CryptoKey> {
-  const priv = await importPrivateKey(myPrivateJwk);
-  const pub = await importPublicKey(otherPublicB64);
-  const bits = await subtle().deriveBits({ name: 'ECDH', public: pub }, priv, 256);
-  const material = await subtle().importKey('raw', bits, 'HKDF', false, ['deriveKey']);
-  return subtle().deriveKey(
-    {
-      name: 'HKDF',
-      hash: 'SHA-256',
-      salt: toBuffer(te.encode(`${familyId}|${epoch}|${recipientDeviceId}`)),
-      info: toBuffer(te.encode('sprout-envelope-v1')),
-    },
-    material,
-    { name: 'AES-GCM', length: 256 },
-    false,
-    usage === 'wrap' ? ['encrypt'] : ['decrypt'],
-  );
+/** Accepts "123456", "123 456", "123-456" and returns the 6 digits, or null. */
+export function normalizePairingCode(raw: string): string | null {
+  const cleaned = raw.replace(/[\s\-_.·]+/g, '');
+  return /^\d{6}$/.test(cleaned) ? cleaned : null;
+}
+
+export function formatPairingCode(code: string): string {
+  return code.length === 6 ? `${code.slice(0, 3)} ${code.slice(3)}` : code;
+}
+
+async function pbkdf2Bits(password: string, salt: Uint8Array, iterations: number): Promise<Uint8Array> {
+  const base = await subtle().importKey('raw', te.encode(password), 'PBKDF2', false, ['deriveBits']);
+  const bits = await subtle().deriveBits({ name: 'PBKDF2', salt: toBuffer(salt), iterations, hash: 'SHA-256' }, base, 256);
+  return new Uint8Array(bits);
 }
 
 /**
- * Wraps the family key for one recipient device. `sender` is the wrapping
- * device's own identity; the recipient unwraps with its private key + the
- * sender's public key (stored next to the envelope by the server).
+ * Deterministic slow-KDF value used by the server to find the invite row.
+ * The server never sees the code itself and cannot cheaply brute-force a
+ * 6-digit space through PBKDF2.
  */
-export async function wrapFamilyKey(
-  fk: string,
-  sender: DeviceKeypair,
-  recipientPublicKey: string,
-  familyId: string,
-  epoch: number,
-  recipientDeviceId: string,
-): Promise<WrappedKey> {
-  const key = await envelopeKey(sender.privateKeyJwk, recipientPublicKey, familyId, epoch, recipientDeviceId, 'wrap');
-  const iv = randomBytes(12);
-  const buf = await subtle().encrypt({ name: 'AES-GCM', iv: toBuffer(iv) }, key, toBuffer(b64urlToBytes(fk)));
-  return { iv: bytesToB64(iv), wrappedKey: bytesToB64(new Uint8Array(buf)) };
+export async function pairingLookup(code: string): Promise<string> {
+  return bytesToB64url(await pbkdf2Bits(code, te.encode(PAIR_LOOKUP_SALT), PAIRING_ITERATIONS));
 }
 
-export async function unwrapFamilyKey(
-  recipient: DeviceKeypair,
-  senderPublicKey: string,
-  familyId: string,
-  epoch: number,
-  recipientDeviceId: string,
-  wrapped: WrappedKey,
-): Promise<string | null> {
+export function isValidKeyring(value: unknown): value is KeyringPayload {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
+  const v = value as Record<string, unknown>;
+  if (typeof v.keyEpoch !== 'number' || !Number.isInteger(v.keyEpoch) || v.keyEpoch < 1 || v.keyEpoch > 100000) return false;
+  if (!v.keys || typeof v.keys !== 'object' || Array.isArray(v.keys)) return false;
+  const entries = Object.entries(v.keys as Record<string, unknown>);
+  if (entries.length === 0 || entries.length > 1000) return false;
+  return entries.every(([k, fk]) => /^\d+$/.test(k) && isValidFamilyKey(fk));
+}
+
+/** Seals the family keyring with a key derived from the 6-digit code. */
+export async function sealPairingKeyring(
+  code: string,
+  keyring: KeyringPayload,
+  iterations = PAIRING_ITERATIONS,
+): Promise<{ lookup: string; wrap: PairingWrap }> {
+  if (!/^\d{6}$/.test(code)) throw new Error('pairing code must be 6 digits');
+  if (!isValidKeyring(keyring)) throw new Error('invalid keyring');
+  const salt = randomBytes(16);
+  const bits = await pbkdf2Bits(code, salt, iterations);
+  const key = await subtle().importKey('raw', toBuffer(bits), { name: 'AES-GCM' }, false, ['encrypt']);
+  const iv = randomBytes(12);
+  const buf = await subtle().encrypt(
+    { name: 'AES-GCM', iv: toBuffer(iv), additionalData: toBuffer(te.encode(PAIR_WRAP_AAD)) },
+    key,
+    toBuffer(te.encode(JSON.stringify({ keyEpoch: keyring.keyEpoch, keys: keyring.keys }))),
+  );
+  return {
+    lookup: await pairingLookup(code),
+    wrap: { salt: bytesToB64url(salt), iv: bytesToB64(iv), cipher: bytesToB64(new Uint8Array(buf)), iterations },
+  };
+}
+
+export async function openPairingKeyring(code: string, wrap: PairingWrap): Promise<KeyringPayload | null> {
   try {
-    const key = await envelopeKey(recipient.privateKeyJwk, senderPublicKey, familyId, epoch, recipientDeviceId, 'unwrap');
-    const buf = await subtle().decrypt({ name: 'AES-GCM', iv: toBuffer(b64ToBytes(wrapped.iv)) }, key, toBuffer(b64ToBytes(wrapped.wrappedKey)));
-    const fk = bytesToB64url(new Uint8Array(buf));
-    return isValidFamilyKey(fk) ? fk : null;
+    if (!/^\d{6}$/.test(code)) return null;
+    if (!wrap || typeof wrap !== 'object') return null;
+    if (!Number.isInteger(wrap.iterations) || wrap.iterations < 10000 || wrap.iterations > 1000000) return null;
+    const bits = await pbkdf2Bits(code, b64urlToBytes(wrap.salt), wrap.iterations);
+    const key = await subtle().importKey('raw', toBuffer(bits), { name: 'AES-GCM' }, false, ['decrypt']);
+    const buf = await subtle().decrypt(
+      { name: 'AES-GCM', iv: toBuffer(b64ToBytes(wrap.iv)), additionalData: toBuffer(te.encode(PAIR_WRAP_AAD)) },
+      key,
+      toBuffer(b64ToBytes(wrap.cipher)),
+    );
+    const parsed = JSON.parse(td.decode(buf)) as unknown;
+    return isValidKeyring(parsed) ? { keyEpoch: parsed.keyEpoch, keys: { ...parsed.keys } } : null;
   } catch {
     return null;
   }

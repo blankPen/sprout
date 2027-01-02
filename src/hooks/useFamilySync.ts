@@ -8,7 +8,6 @@ import {
   fetchHistory,
   joinFamily as joinFamilyApi,
   leaveFamily as leaveFamilyApi,
-  refreshKeys,
   revokeDevice as revokeDeviceApi,
   syncFamily,
   updateDeviceName as updateDeviceNameApi,
@@ -53,9 +52,9 @@ export interface FamilyApi {
   pendingCount: number;
   lastSyncAt: number | null;
   online: boolean;
-  invite: { link: string; expiresAt: number; kind: 'parent' | 'device' } | null;
+  invite: { code: string; expiresAt: number; kind: 'parent' | 'device' } | null;
   createFamily: (familyName: string, deviceName: string) => Promise<{ ok: boolean; message?: string }>;
-  joinFamily: (link: string, deviceName: string) => Promise<{ ok: boolean; message?: string }>;
+  joinFamily: (code: string, deviceName: string) => Promise<{ ok: boolean; message?: string }>;
   syncNow: () => Promise<void>;
   refresh: () => Promise<void>;
   makeInvite: (kind: 'parent' | 'device') => Promise<{ ok: boolean; message?: string }>;
@@ -108,7 +107,7 @@ export function useFamilySync(library: GrowthLibrary, onReplaceLibrary: (lib: Gr
   const [pendingCount, setPendingCount] = useState(0);
   const [lastSyncAt, setLastSyncAt] = useState<number | null>(null);
   const [online, setOnline] = useState<boolean>(() => (typeof navigator === 'undefined' ? true : navigator.onLine !== false));
-  const [invite, setInvite] = useState<{ link: string; expiresAt: number; kind: 'parent' | 'device' } | null>(null);
+  const [invite, setInvite] = useState<{ code: string; expiresAt: number; kind: 'parent' | 'device' } | null>(null);
 
   const libraryRef = useRef(library);
   const activeRef = useRef(activeSpace);
@@ -316,11 +315,6 @@ export function useFamilySync(library: GrowthLibrary, onReplaceLibrary: (lib: Gr
       setPhase('idle');
       void refreshSpaces();
       if (s) {
-        const boosted = await refreshKeys(s).catch(() => s);
-        if (!cancelled) {
-          sessionRef.current = boosted;
-          setSession({ ...boosted });
-        }
         void runSync();
       }
     })();
@@ -394,9 +388,9 @@ export function useFamilySync(library: GrowthLibrary, onReplaceLibrary: (lib: Gr
   );
 
   const joinFamily = useCallback(
-    async (link: string, deviceName: string): Promise<{ ok: boolean; message?: string }> => {
+    async (code: string, deviceName: string): Promise<{ ok: boolean; message?: string }> => {
       try {
-        const joined = await joinFamilyApi(link, deviceName);
+        const joined = await joinFamilyApi(code, deviceName);
         const switched = await adoptSpace(joined.session.familyId);
         if (!switched.ok) return switched;
         // A fresh join starts with an empty library; the first pull fills it.
@@ -430,12 +424,12 @@ export function useFamilySync(library: GrowthLibrary, onReplaceLibrary: (lib: Gr
   const makeInvite = useCallback(async (kind: 'parent' | 'device'): Promise<{ ok: boolean; message?: string }> => {
     const s = sessionRef.current;
     if (!s) return { ok: false, message: '当前不在家庭里' };
-    // Drop the previous link right away: while a new one is being generated the
+    // Drop the previous code right away: while a new one is being generated the
     // old card must not linger, or it could be copied as if it were the new kind.
     setInvite(null);
     try {
       const res = await createInviteApi(s, kind);
-      setInvite({ link: res.link, expiresAt: res.expiresAt, kind });
+      setInvite({ code: res.code, expiresAt: res.expiresAt, kind });
       return { ok: true };
     } catch (e) {
       if (e instanceof SyncError && e.code === 'NETWORK') return { ok: false, message: '连不上同步服务，请检查网络后再试' };
@@ -450,20 +444,14 @@ export function useFamilySync(library: GrowthLibrary, onReplaceLibrary: (lib: Gr
       const s = sessionRef.current;
       if (!s) return { ok: false, message: '当前不在家庭里' };
       try {
-        const res = await revokeDeviceApi(s, deviceId);
-        const fresh = await getSession(s.familyId);
-        if (fresh) {
-          sessionRef.current = fresh;
-          setSession({ ...fresh });
-        }
+        await revokeDeviceApi(s, deviceId);
         await refreshInfo();
-        if (res.rotated) await runSync();
         return { ok: true };
       } catch (e) {
         return { ok: false, message: messageOf(e) };
       }
     },
-    [refreshInfo, runSync],
+    [refreshInfo],
   );
 
   const renameDevice = useCallback(

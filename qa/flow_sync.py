@@ -1,9 +1,11 @@
 """End-to-end family sync QA: two parents + a second device of the owner.
 
-Needs a running server with the Worker API and D1, e.g. `npm run worker:dev`
-(local D1 migrated with `npm run db:migrate:local`):
+Uses 6-digit pairing codes (no invite links, no key rotation). Needs a running
+server with the Worker API and D1, e.g. `npm run worker:dev` after
+`npm run db:migrate:local`:
 
     python3 qa/flow_sync.py http://127.0.0.1:8787/
+    QA_PROXY=http://127.0.0.1:7890 python3 qa/flow_sync.py https://sprout.529629354.workers.dev/
 """
 import sys, os, json, time, re, traceback
 import shots
@@ -12,6 +14,8 @@ from playwright.sync_api import sync_playwright
 
 BASE = sys.argv[1] if len(sys.argv) > 1 else 'http://127.0.0.1:8787/'
 shots.BASE = BASE
+PROXY = os.environ.get('QA_PROXY') or None
+SHOTS = shots.SHOTS
 PAGES = {}
 
 def log(*a):
@@ -108,14 +112,77 @@ def idb_keys(pg):
       return await new Promise((res) => { const r = db.transaction('kv').objectStore('kv').getAllKeys(); r.onsuccess = () => res(r.result); });
     }""")
 
+def idb_sessions(pg):
+    return pg.evaluate("""async () => {
+      const db = await new Promise((res, rej) => { const r = indexedDB.open('sprout'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); });
+      const keys = await new Promise((res) => { const r = db.transaction('kv').objectStore('kv').getAllKeys(); r.onsuccess = () => res(r.result); });
+      const out = {};
+      for (const k of keys) {
+        if (typeof k === 'string' && k.startsWith('session:')) {
+          out[k] = await new Promise((res) => { const r = db.transaction('kv').objectStore('kv').get(k); r.onsuccess = () => res(r.result); });
+        }
+      }
+      return out;
+    }""")
+
+def read_code(pg):
+    raw = pg.inner_text('#sync-invite-code').strip()
+    code = re.sub(r'\s+', '', raw)
+    assert re.match(r'^\d{6}$', code), f'pairing code not 6 digits: {raw!r}'
+    return code, raw
+
+def join_fields(pg, code, device_name):
+    """A fresh device opens the app, sees the welcome screen and joins with a code."""
+    pg.goto(BASE, wait_until='networkidle')
+    pg.wait_for_selector('.welcome', timeout=8000)
+    pg.click('.wcard__btn:has-text("加入家庭")')
+    pg.wait_for_selector('dialog[open] #sync-join-title', timeout=8000)
+    assert pg.input_value('#sync-join-code') == '', pg.input_value('#sync-join-code')
+    pg.fill('#sync-join-code', code)
+    pg.fill('#sync-join-device', device_name)
+
+def submit_join(pg):
+    pg.click('button[type=submit][form=sync-join-form]')
+    wait(lambda: pg.locator('dialog[open] #sync-join-title').count() == 0, timeout=12, label='join sheet closed')
+
+def leave_welcome(pg):
+    pg.wait_for_selector('.welcome__foot', timeout=8000)
+    pg.locator('.welcome__foot button').first.click()
+    pg.wait_for_selector('.brand__name', timeout=8000)
+
+def cleanup_remote():
+    """Best-effort: dissolve any test family left behind by a failed run."""
+    A = PAGES.get('A')
+    if not A:
+        return
+    try:
+        A.evaluate("""async () => {
+          const db = await new Promise((res, rej) => { const r = indexedDB.open('sprout'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); });
+          const keys = await new Promise((res) => { const r = db.transaction('kv').objectStore('kv').getAllKeys(); r.onsuccess = () => res(r.result); });
+          for (const k of keys) {
+            if (typeof k === 'string' && k.startsWith('session:')) {
+              const s = await new Promise((res) => { const r = db.transaction('kv').objectStore('kv').get(k); r.onsuccess = () => res(r.result); });
+              if (s && s.token) {
+                try { await fetch('/api/v1/family', { method: 'DELETE', headers: { authorization: 'Bearer ' + s.token } }); } catch (e) {}
+              }
+            }
+          }
+        }""")
+    except Exception:
+        pass
+
 def run():
     with sync_playwright() as p:
-        b = p.chromium.launch(executable_path=shots.CHROME, headless=True)
+        launch_kwargs = {'executable_path': shots.CHROME, 'headless': True}
+        if PROXY:
+            launch_kwargs['proxy'] = {'server': PROXY}
+        b = p.chromium.launch(**launch_kwargs)
         ctxA, A = new_page(b, 390, 844); PAGES['A'] = A
         # ---------- 1. device A creates family ----------
         seedA = state()
         A.goto(BASE, wait_until='networkidle')
         A.evaluate("s=>localStorage.setItem('sprout.growth.v2', JSON.stringify(s))", seedA)
+        A.evaluate("()=>localStorage.setItem('sprout.onboarded.v1','1')")
         A.reload(wait_until='networkidle')
         A.wait_for_timeout(1500)
         open_sync(A)
@@ -126,37 +193,37 @@ def run():
         A.click('button[type=submit][form=sync-create-form]')
         A.wait_for_selector('#sync-recovery-title', timeout=8000)
         A.wait_for_timeout(400)
-        code = A.inner_text('.sync-code code').strip()
-        assert re.match(r'^([A-Za-z0-9_-]{4} ){10}[A-Za-z0-9_-]{3}$', code), code
-        log('recovery code', code)
+        rcode = A.inner_text('.sync-code code').strip()
+        assert re.match(r'^([A-Za-z0-9_-]{4} ){10}[A-Za-z0-9_-]{3}$', rcode), rcode
+        log('recovery code', rcode)
         A.click('dialog[open] .btn--primary:has-text("我已保存")')
         A.wait_for_timeout(3000)
         sync_now(A)
-        assert '已经' or True
         st = status_text(A)
-        assert '1 台设备' in st and '密钥第 1 代' in st, st
-        # invite parent
+        assert '1 台设备' in st and '端到端加密' in st and '密钥第' not in st, st
+        # invite parent: a 6-digit pairing code
         A.click('dialog[open] button:has-text("邀请另一位家长")')
-        A.wait_for_selector('#sync-invite-link', timeout=8000)
-        link = A.input_value('#sync-invite-link')
-        log('invite link', link[:60] + '…')
-        assert '#invite=' in link and '&k=' in link
-        # second invite of same kind should also work; keep one for later
+        A.wait_for_selector('#sync-invite-code', timeout=8000)
+        label = A.inner_text('dialog[open] .sync-invite .cloud-field__label')
+        assert label == '发给另一位家长的配对码', label
+        code, raw_code = read_code(A)
+        log('parent pairing code', raw_code)
+        A.wait_for_timeout(300)
+        A.screenshot(path=os.path.join(SHOTS, 'sync-pairing-code-390.png'))
+        assert '#' not in A.url and 'invite' not in A.url, A.url
+        # a second invite of the same kind should also work; keep one for later
         close_sheet(A)
         L = lib(A)
         assert len(L['profiles'][0]['records']) == 8
 
-        # ---------- 2. device B joins via invite link ----------
+        # ---------- 2. device B joins with the pairing code ----------
         ctxB, B = new_page(b, 390, 844); PAGES['B'] = B
-        B.goto('about:blank')
-        B.goto(link, wait_until='networkidle')
-        B.wait_for_selector('dialog[open] #sync-join-title', timeout=8000)
-        assert B.input_value('#sync-join-link') == link
-        assert '#invite' not in B.url, B.url  # hash stripped from address bar
-        B.fill('#sync-join-device', '爸爸的手机')
-        B.click('button[type=submit][form=sync-join-form]')
-        wait(lambda: B.locator('dialog[open] #sync-join-title').count() == 0, timeout=8, label='join sheet closed')
-        wait(lambda: B.locator('.brand__name').count() > 0 and lib(B) and len(lib(B)['profiles']) == 1, timeout=15, label='B pulled library')
+        join_fields(B, code, '爸爸的手机')
+        B.wait_for_timeout(250)
+        B.screenshot(path=os.path.join(SHOTS, 'sync-join-code-390.png'))
+        submit_join(B)
+        wait(lambda: lib(B) and len(lib(B)['profiles']) == 1, timeout=15, label='B pulled library')
+        leave_welcome(B)
         LB = lib(B)
         log('B baby', LB['profiles'][0]['baby']['name'], 'records', len(LB['profiles'][0]['records']), 'active', LB['activeProfileId'])
         assert LB['profiles'][0]['baby']['name'] == '小芽'
@@ -165,21 +232,30 @@ def run():
         assert '芽芽家' in B.inner_text('.brand__sub')
         ks = idb_keys(B)
         assert any(k.startswith('session:') for k in ks) and 'space:local:library' in ks, ks
+        sb = list(idb_sessions(B).values())
+        assert len(sb) == 1 and sb[0]['keyEpoch'] == 1 and list(sb[0]['keys'].keys()) == ['1'], sb
         B.screenshot(path='/tmp/e2e-b-home.png')
-        # reused link must fail
+        # wrong code and reused code must both fail
         ctxX, X = new_page(b, 390, 844); PAGES['X'] = X
-        X.goto(link, wait_until='networkidle')
-        X.wait_for_selector('dialog[open] #sync-join-title', timeout=8000)
-        X.fill('#sync-join-device', '陌生设备')
+        wrong = code[:-1] + str((int(code[-1]) + 1) % 10)
+        join_fields(X, wrong, '陌生设备')
         X.click('button[type=submit][form=sync-join-form]')
-        X.wait_for_selector('dialog[open] .form-note--error', timeout=8000)
-        log('reused link error:', X.inner_text('dialog[open] .form-note--error'))
+        X.wait_for_selector('dialog[open] .form-note--error', timeout=15000)
+        err_wrong = X.inner_text('dialog[open] .form-note--error')
+        log('wrong code error:', err_wrong)
+        assert '配对码不对' in err_wrong, err_wrong
+        X.fill('#sync-join-code', code)
+        X.click('button[type=submit][form=sync-join-form]')
+        wait(lambda: X.locator('dialog[open] .form-note--error').count() > 0 and '配对码不对' not in X.inner_text('dialog[open] .form-note--error'), timeout=15000, label='reused code error')
+        err_used = X.inner_text('dialog[open] .form-note--error')
+        log('reused code error:', err_used)
+        assert '已经用过' in err_used, err_used
         ctxX.close(); PAGES.pop('X')
 
-        # invite sheet screenshot on A
+        # invite sheet on A
         open_sync(A)
         A.click('dialog[open] button:has-text("邀请另一位家长")')
-        A.wait_for_selector('#sync-invite-link', timeout=8000)
+        A.wait_for_selector('#sync-invite-code', timeout=8000)
         A.wait_for_timeout(400)
         A.screenshot(path='/tmp/e2e-invite.png')
         A.locator('dialog[open] button:has-text("收起")').click()
@@ -207,7 +283,6 @@ def run():
         A.wait_for_timeout(2200)
         sync_now(B)
         assert rec_by_id(lib(B), 's8')['height'] == 108.6, rec_by_id(lib(B), 's8')
-        # A also sees its own edit history only after a pull? history is server-side
         log('s8 after A edit =', rec_by_id(lib(B), 's8')['height'])
         close_sheet(B)
 
@@ -295,21 +370,23 @@ def run():
         log('小豆 records on A:', [(r['date'], r.get('height')) for r in ld['records']])
         assert len(ld['records']) == 1 and ld['records'][0]['height'] == 80.5
 
-        # ---------- 7. owner's second device (device invite) ----------
+        # ---------- 7. owner's second device (device pairing code) ----------
         open_sync(A)
         A.click('dialog[open] button:has-text("添加我的另一台设备")')
-        A.wait_for_selector('#sync-invite-link', timeout=8000)
+        A.wait_for_selector('#sync-invite-code', timeout=8000)
         label = A.inner_text('dialog[open] .sync-invite .cloud-field__label')
-        assert label == '在这台新设备上打开的链接', f'a previous invite lingered: {label}'
-        dlink = A.input_value('#sync-invite-link')
+        assert label == '在这台新设备上输入的配对码', f'a previous invite lingered: {label}'
+        dcode, draw = read_code(A)
+        log('device pairing code', draw)
         close_sheet(A)
         ctxC, C = new_page(b, 390, 844); PAGES['C'] = C
-        C.goto(dlink, wait_until='networkidle')
-        C.wait_for_selector('dialog[open] #sync-join-title', timeout=8000)
-        C.fill('#sync-join-device', '妈妈的 iPad')
-        C.click('button[type=submit][form=sync-join-form]')
-        wait(lambda: C.locator('.brand__name').count() > 0 and lib(C) and len(lib(C)['profiles']) == 2, timeout=15, label='C pulled library')
+        join_fields(C, dcode, '妈妈的 iPad')
+        submit_join(C)
+        wait(lambda: lib(C) and len(lib(C)['profiles']) == 2, timeout=15, label='C pulled library')
+        leave_welcome(C)
         log('C profiles', [p['baby']['name'] for p in lib(C)['profiles']])
+        sc = list(idb_sessions(C).values())
+        assert len(sc) == 1 and sc[0]['keyEpoch'] == 1 and list(sc[0]['keys'].keys()) == ['1'], sc
         # A sees 3 devices
         sync_now(A)
         open_sync(A)
@@ -321,16 +398,18 @@ def run():
         A.screenshot(path='/tmp/e2e-family-3dev.png')
         close_sheet(A)
 
-        # ---------- 8. revoke B, rotate key ----------
+        # ---------- 8. revoke B: token revoked, family key stays the same ----------
         open_sync(A)
         A.locator('.sync-device:has-text("爸爸的手机") .sync-device__remove').click()
         A.wait_for_selector('.sync-confirm .btn--danger')
         A.wait_for_timeout(250)
-        A.screenshot(path='/tmp/e2e-revoke-confirm.png')
+        A.screenshot(path=os.path.join(SHOTS, 'sync-revoke-confirm-390.png'))
         A.click('.sync-confirm .btn--danger')
-        wait(lambda: '密钥第 2 代' in status_text(A), timeout=15, label='key rotated to epoch 2')
-        log('after revoke:', ' '.join(status_text(A).split()))
-        # rotation + the follow-up sync take a few round-trips on a real network
+        wait(
+            lambda: '2 台设备' in status_text(A) and '端到端加密' in status_text(A) and '密钥第' not in status_text(A),
+            timeout=20,
+            label='A refreshed after revoke',
+        )
         wait(
             lambda: '已同步' in status_text(A) and A.locator('dialog[open] .sync-status__btn:not([disabled])').count() > 0,
             timeout=25,
@@ -340,7 +419,9 @@ def run():
         devs = [A.locator('.sync-device').nth(i).inner_text().replace('\n', ' ') for i in range(A.locator('.sync-device').count())]
         for d in devs: log('A device:', d)
         assert any('爸爸的手机' in d and '已移除' in d for d in devs)
-        A.screenshot(path='/tmp/e2e-after-revoke.png')
+        sa = list(idb_sessions(A).values())
+        assert len(sa) == 1 and sa[0]['keyEpoch'] == 1 and list(sa[0]['keys'].keys()) == ['1'], ('key must not rotate on revoke', sa[0].get('keyEpoch'), list(sa[0]['keys'].keys()))
+        A.screenshot(path=os.path.join(SHOTS, 'sync-after-revoke-390.png'))
         close_sheet(A)
 
         # B is revoked
@@ -351,7 +432,7 @@ def run():
         B.screenshot(path='/tmp/e2e-b-revoked.png')
         close_sheet(B)
 
-        # A writes a record with the new key; C can read it, B cannot
+        # A writes a record with the same key; C can read it, B cannot
         A.click('.dock__tab:has-text("成长")')
         # A is on 小豆 profile now; switch back to 小芽
         A.click('.brand'); A.wait_for_selector('dialog[open] #profiles-title')
@@ -365,10 +446,13 @@ def run():
         assert len(extra) == 1
         # C syncs and gets it
         sync_now(C)
-        log('C status:', ' '.join(status_text(C).split()))
-        assert '密钥第 2 代' in status_text(C), status_text(C)
+        stc = status_text(C)
+        log('C status:', ' '.join(stc.split()))
+        assert '2 台设备' in stc and '端到端加密' in stc and '密钥第' not in stc, stc
         lextra = [r for r in profile_by_name(lib(C), '小芽')['records'] if r['date'] == '2026-11-01']
         assert len(lextra) == 1 and lextra[0]['height'] == 110.2, lextra
+        sc = list(idb_sessions(C).values())
+        assert sc[0]['keyEpoch'] == 1 and list(sc[0]['keys'].keys()) == ['1'], sc[0].get('keyEpoch')
         close_sheet(C)
         # B still revoked, does not have the new record
         open_sync(B)
@@ -395,15 +479,36 @@ def run():
         B.wait_for_timeout(500)
         assert B.inner_text('#sync-title') == '家庭同步'
         assert B.locator('dialog[open] button:has-text("创建家庭")').count() == 1
+        assert B.locator('dialog[open] button:has-text("用配对码加入")').count() == 1
         B.screenshot(path='/tmp/e2e-b-left.png')
         close_sheet(B)
 
-        # ---------- 10. C (owner's second device) revokes itself? then A dissolves ----------
+        # ---------- 10. API boundaries of the simplified model ----------
+        tok = list(idb_sessions(A).values())[0]['token']
+        api = A.evaluate("""async (tok) => {
+          const out = {};
+          const auth = { authorization: 'Bearer ' + tok, 'content-type': 'application/json' };
+          let r = await fetch('/api/v1/keys/envelopes', { headers: auth });
+          out.envelopes = { status: r.status, body: await r.json() };
+          r = await fetch('/api/v1/invites', { method: 'POST', headers: auth, body: JSON.stringify({ role: 'parent', lookup: 'A'.repeat(43) }) });
+          out.inviteNoWrap = { status: r.status, body: await r.json() };
+          r = await fetch('/api/v1/invites/redeem', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ code: '123456', deviceId: 'dev-x' }) });
+          out.redeemRawCode = { status: r.status, body: await r.json() };
+          r = await fetch('/api/v1/invites/redeem', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ lookup: 'B'.repeat(43), deviceId: 'dev-x' }) });
+          out.redeemUnknown = { status: r.status, body: await r.json() };
+          return out;
+        }""", tok)
+        assert api['envelopes']['status'] == 404, api['envelopes']
+        assert api['inviteNoWrap']['status'] == 400, api['inviteNoWrap']
+        assert api['redeemRawCode']['status'] == 400 and api['redeemRawCode']['body']['error']['code'] == 'BAD_INVITE', api['redeemRawCode']
+        assert api['redeemUnknown']['status'] == 404 and api['redeemUnknown']['body']['error']['code'] == 'BAD_INVITE', api['redeemUnknown']
+        log('api checks ok:', {k: v['status'] for k, v in api.items()})
+
+        # ---------- 11. A dissolves the family ----------
         open_sync(C)
         C.locator('.sync-device:has-text("妈妈的 iPad")').count()
         close_sheet(C)
 
-        # A dissolves family
         open_sync(A)
         A.locator('dialog[open] .sync-danger__link:has-text("解散家庭")').click()
         A.wait_for_selector('dialog[open] .sync-confirm .btn--danger')
@@ -437,4 +542,5 @@ except Exception:
     traceback.print_exc()
     for n, pg in PAGES.items():
         print('ERRS', n, getattr(pg, 'errs', [])[-8:])
+    cleanup_remote()
     sys.exit(1)

@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import { formatDateTimeCN } from '../lib/age';
 import { APP_NAME } from '../lib/brand';
-import { formatRecoveryCode } from '../lib/crypto';
+import { formatPairingCode, formatRecoveryCode, normalizePairingCode } from '../lib/crypto';
 import { detectDeviceName, loadDeviceInfo } from '../lib/deviceInfo';
 import type { FamilyApi } from '../hooks/useFamilySync';
 import { Sheet } from './Sheet';
@@ -10,8 +10,6 @@ import { CheckIcon, ChevronRightIcon, CloudIcon } from './Icons';
 
 interface Props {
   api: FamilyApi;
-  /** Full invite link captured from the URL hash on first open. */
-  initialInvite?: string | null;
   /** Open straight on the create / join step (used by the welcome screen). */
   initialSub?: 'create' | 'join' | null;
   onClose: () => void;
@@ -95,13 +93,14 @@ function selectText(el: HTMLElement | null): void {
   }
 }
 
-export function SyncSheet({ api, initialInvite, initialSub, onClose, onNotify }: Props) {
+export function SyncSheet({ api, initialSub, onClose, onNotify }: Props) {
   const isFamily = api.activeSpace !== 'local';
-  const [sub, setSub] = useState<Sub>(initialInvite ? 'join' : (initialSub ?? 'main'));
+  const [sub, setSub] = useState<Sub>(initialSub ?? 'main');
   const codeRef = useRef<HTMLElement>(null);
+  const pairRef = useRef<HTMLElement>(null);
   const [familyNameDraft, setFamilyNameDraft] = useState('我们的家');
   const [deviceName, setDeviceName] = useState(() => loadDeviceInfo().name);
-  const [joinLink, setJoinLink] = useState(initialInvite ?? '');
+  const [joinCode, setJoinCode] = useState('');
   const [busy, setBusy] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
   const [notices, setNotices] = useState<string | null>(null);
@@ -170,12 +169,17 @@ export function SyncSheet({ api, initialInvite, initialSub, onClose, onNotify }:
   async function submitJoin(e: FormEvent) {
     e.preventDefault();
     if (busy) return;
+    const code = normalizePairingCode(joinCode);
+    if (!code) {
+      setFormError('配对码是 6 位数字，请再检查一下');
+      return;
+    }
     setBusy(true);
     setFormError(null);
-    const res = await api.joinFamily(joinLink, deviceName || detectDeviceName());
+    const res = await api.joinFamily(code, deviceName || detectDeviceName());
     setBusy(false);
     if (!res.ok) {
-      setFormError(res.message ?? '加入没有成功，请检查邀请链接');
+      setFormError(res.message ?? '加入没有成功，请检查配对码是否正确或已过期');
       return;
     }
     rememberDeviceName(deviceName);
@@ -215,7 +219,7 @@ export function SyncSheet({ api, initialInvite, initialSub, onClose, onNotify }:
       setFormError(res.message ?? '移除没有成功');
       return;
     }
-    onNotify('已移除这台设备，并更换了家庭密钥');
+    onNotify('已移除这台设备');
   }
 
   async function confirmLeaveRun() {
@@ -324,26 +328,30 @@ export function SyncSheet({ api, initialInvite, initialSub, onClose, onNotify }:
             <h2 id="sync-join-title" className="sheet__title">
               加入家庭
             </h2>
-            <p className="sheet__lede">粘贴家人发给你的邀请链接。链接里带着家庭密钥，只在你的浏览器里使用，不会发给服务器。</p>
+            <p className="sheet__lede">输入家人给你的 6 位数字配对码。配对码只在这台设备上用来解开家庭密钥，服务器看不到它本身。</p>
           </header>
           <form id="sync-join-form" className="sync-form" onSubmit={submitJoin} noValidate>
-            <label className="cloud-field" htmlFor="sync-join-link">
-              <span className="cloud-field__label">邀请链接</span>
-              <textarea
-                id="sync-join-link"
-                className="cloud-input sync-textarea"
-                rows={3}
-                value={joinLink}
-                placeholder="https://…/#invite=…&k=…"
+            <label className="cloud-field" htmlFor="sync-join-code">
+              <span className="cloud-field__label">6 位配对码</span>
+              <input
+                id="sync-join-code"
+                className="cloud-input sync-code-input"
+                type="text"
+                inputMode="numeric"
+                pattern="[0-9]*"
+                maxLength={6}
+                autoComplete="one-time-code"
+                placeholder="6 位数字"
                 spellCheck={false}
                 autoCapitalize="off"
                 autoCorrect="off"
+                value={joinCode}
                 onChange={(e) => {
                   setFormError(null);
-                  setJoinLink(e.target.value);
+                  setJoinCode(e.target.value.replace(/\D/g, '').slice(0, 6));
                 }}
               />
-              <span className="cloud-field__hint">链接 24 小时内有效，且只能使用一次。</span>
+              <span className="cloud-field__hint">配对码 10 分钟内有效，且只能使用一次。</span>
             </label>
             <label className="cloud-field" htmlFor="sync-join-device">
               <span className="cloud-field__label">这台设备的称呼</span>
@@ -369,8 +377,8 @@ export function SyncSheet({ api, initialInvite, initialSub, onClose, onNotify }:
           <p className="about-block__small">加入后会在这台设备上新增一个家庭空间，原来的本机档案不受影响，随时可以切换回去。</p>
         </div>
         <footer className="sheet__foot sheet__foot--row">
-          <button type="button" className="btn btn--ghost" onClick={() => (initialInvite ? onClose() : setSub('main'))} disabled={busy}>
-            {initialInvite ? '先不加入' : '返回'}
+          <button type="button" className="btn btn--ghost" onClick={() => setSub('main')} disabled={busy}>
+            返回
           </button>
           <button type="submit" form="sync-join-form" className="btn btn--primary" disabled={busy}>
             {busy ? '正在加入…' : '加入家庭'}
@@ -382,7 +390,7 @@ export function SyncSheet({ api, initialInvite, initialSub, onClose, onNotify }:
 
   /* ---------- recovery code after creating ---------- */
   if (sub === 'recovery') {
-    const fk = api.session ? api.session.keys[String(api.session.keyEpoch)] : undefined;
+    const fk = api.session ? (api.session.keys[String(api.session.keyEpoch)] ?? Object.values(api.session.keys).sort().pop()) : undefined;
     const code = fk ? formatRecoveryCode(fk) : '';
     return (
       <Sheet labelledBy="sync-recovery-title" closeLabel="关掉恢复码" onClose={onClose} className="sheet--sync">
@@ -408,7 +416,7 @@ export function SyncSheet({ api, initialInvite, initialSub, onClose, onNotify }:
             </p>
           )}
           <p className="about-block__small sync-warn">
-            不要截图发到群里，也不要和邀请链接放在一起。建议抄在纸上，或存进密码管理器。以后在「家庭同步」里可以再次查看。
+            不要截图发到群里，也不要和配对码放在一起。建议抄在纸上，或存进密码管理器。以后在「家庭同步」里可以再次查看。
           </p>
         </div>
         <footer className="sheet__foot">
@@ -440,7 +448,7 @@ export function SyncSheet({ api, initialInvite, initialSub, onClose, onNotify }:
             </li>
             <li>
               <strong>多家长、多设备</strong>
-              <span>用邀请链接加入同一个家庭；每台设备单独授权，可以随时移除并更换密钥。</span>
+              <span>用 6 位配对码加入同一个家庭；每台设备单独授权，可以随时移除。</span>
             </li>
             <li>
               <strong>离线照常记</strong>
@@ -474,7 +482,7 @@ export function SyncSheet({ api, initialInvite, initialSub, onClose, onNotify }:
               创建家庭
             </button>
             <button type="button" className="btn btn--outline btn--block" onClick={() => setSub('join')}>
-              用邀请链接加入
+              用配对码加入
             </button>
           </div>
           <p className="about-block__small">不想开家庭也可以用：数据只留在本机，也可以在「档案与设置」里导出 JSON 或 CSV 手动备份。</p>
@@ -489,7 +497,7 @@ export function SyncSheet({ api, initialInvite, initialSub, onClose, onNotify }:
   const devices = api.family?.devices ?? [];
   const members = api.family?.members ?? [];
   const ownerMemberIds = new Set(members.filter((m) => m.role === 'owner').map((m) => m.id));
-  const fk = session ? session.keys[String(session.keyEpoch)] : undefined;
+  const fk = session ? (session.keys[String(session.keyEpoch)] ?? Object.values(session.keys).sort().pop()) : undefined;
   const pendingError = api.phase === 'error' && api.error ? api.error : null;
   const isOwner = session?.role === 'owner';
   const activeDevices = devices.filter((d) => d.status === 'active');
@@ -509,7 +517,7 @@ export function SyncSheet({ api, initialInvite, initialSub, onClose, onNotify }:
           <div className="sync-status__text">
             <strong>{status.text}</strong>
             <small>
-              {api.family ? `${activeDevices.length} 台设备 · 密钥第 ${api.family.family.keyEpoch} 代` : '正在读取家庭信息…'}
+              {api.family ? `${activeDevices.length} 台设备 · 端到端加密` : '正在读取家庭信息…'}
               {api.pendingCount > 0 && api.phase !== 'syncing' ? ` · 待同步 ${api.pendingCount} 条` : ''}
             </small>
           </div>
@@ -518,7 +526,7 @@ export function SyncSheet({ api, initialInvite, initialSub, onClose, onNotify }:
           </button>
         </section>
         {api.phase === 'revoked' && (
-          <p className="about-block__small sync-warn">这台设备的同步凭证已经失效。本机已有的记录仍然可以查看和导出；可以在下方离开家庭，或重新用新的邀请链接加入。</p>
+          <p className="about-block__small sync-warn">这台设备的同步凭证已经失效。本机已有的记录仍然可以查看和导出；可以在下方离开家庭，或让家人重新生成配对码后再加入一次。</p>
         )}
         {pendingError && api.phase !== 'revoked' && (
           <p className="form-note form-note--error" role="alert">
@@ -536,7 +544,7 @@ export function SyncSheet({ api, initialInvite, initialSub, onClose, onNotify }:
           <h3 id="sync-invite-title" className="sync-section__title">
             邀请家人
           </h3>
-          <p className="sync-section__desc">邀请链接里包含家庭密钥，请只发给信任的家人。链接 24 小时内有效，只能用一次。</p>
+          <p className="sync-section__desc">配对码里加密带着家庭密钥，只在对方设备上解开，服务器看不到。配对码 10 分钟内有效，只能用一次。</p>
           <div className="sync-btn-row">
             <button type="button" className="btn btn--outline" onClick={() => void makeInvite('parent')} disabled={busy || api.phase === 'revoked'}>
               邀请另一位家长
@@ -546,25 +554,30 @@ export function SyncSheet({ api, initialInvite, initialSub, onClose, onNotify }:
             </button>
           </div>
           {api.invite && (
-            <div className="sync-invite" role="group" aria-label="邀请链接">
-              <label className="cloud-field__label" htmlFor="sync-invite-link">
-                {api.invite.kind === 'parent' ? '发给另一位家长的链接' : '在这台新设备上打开的链接'}
-              </label>
-              <textarea id="sync-invite-link" className="cloud-input sync-textarea" readOnly rows={3} value={api.invite.link} onFocus={(e) => e.currentTarget.select()} />
+            <div className="sync-invite" role="group" aria-label="配对码">
+              <span className="cloud-field__label">
+                {api.invite.kind === 'parent' ? '发给另一位家长的配对码' : '在这台新设备上输入的配对码'}
+              </span>
+              <div className="sync-code sync-code--pair">
+                <code id="sync-invite-code" ref={pairRef}>
+                  {formatPairingCode(api.invite.code)}
+                </code>
+              </div>
               <div className="sync-btn-row">
-                <button
-                  type="button"
-                  className="btn btn--primary"
-                  onClick={() => void copy('invite', api.invite!.link, document.getElementById('sync-invite-link'))}
-                >
-                  {copied === 'invite' ? '已复制' : '复制链接'}
+                <button type="button" className="btn btn--primary" onClick={() => void copy('invite', api.invite!.code, pairRef.current)}>
+                  {copied === 'invite' ? '已复制' : '复制配对码'}
                 </button>
                 {typeof navigator !== 'undefined' && typeof navigator.share === 'function' && (
                   <button
                     type="button"
                     className="btn btn--ghost"
                     onClick={() => {
-                      void navigator.share({ title: `${APP_NAME} · 家庭邀请`, text: '一起记录宝宝的成长吧：', url: api.invite!.link }).catch(() => undefined);
+                      void navigator
+                        .share({
+                          title: `${APP_NAME} · 家庭配对码`,
+                          text: `在小芽日记里点「加入家庭」，输入配对码 ${formatPairingCode(api.invite!.code)}（10 分钟内有效）。`,
+                        })
+                        .catch(() => undefined);
                     }}
                   >
                     分享…
@@ -574,7 +587,7 @@ export function SyncSheet({ api, initialInvite, initialSub, onClose, onNotify }:
                   收起
                 </button>
               </div>
-              <p className="sync-invite__note">有效期到 {formatDateTimeCN(new Date(api.invite.expiresAt).toISOString())}。对方用它加入后，会在下面的设备列表里出现。</p>
+              <p className="sync-invite__note">有效期到 {formatDateTimeCN(new Date(api.invite.expiresAt).toISOString())}。对方输入配对码加入后，会在下面的设备列表里出现。</p>
             </div>
           )}
         </section>
@@ -631,7 +644,7 @@ export function SyncSheet({ api, initialInvite, initialSub, onClose, onNotify }:
                     {confirming && (
                       <div className="sync-confirm" role="alertdialog" aria-label={`移除 ${name}`}>
                         <p className="sync-confirm__title">移除「{name}」？</p>
-                        <p className="sync-confirm__desc">移除后它不能再同步，之后的新数据它也无法解密；但它已经下载到本地的数据无法远程抹掉。</p>
+                        <p className="sync-confirm__desc">移除后它不能再同步，也看不到之后的新数据；但它已经下载到本地的数据无法远程抹掉。</p>
                         <div className="sync-confirm__actions">
                           <button type="button" className="btn btn--ghost" onClick={() => setConfirm(null)} disabled={busy} autoFocus>
                             先留着
@@ -647,7 +660,7 @@ export function SyncSheet({ api, initialInvite, initialSub, onClose, onNotify }:
               })}
             </ul>
           )}
-          <p className="sync-section__desc">移除设备后会自动更换家庭密钥（密钥代次 +1），之后的新写入和修改被移除的设备都解不开。</p>
+          <p className="sync-section__desc">每台设备单独授权。移除设备后，它无法再同步，也看不到之后的新数据；需要时随时可以生成新的配对码让它重新加入。</p>
         </section>
 
         <section className="sync-section" aria-labelledby="sync-recovery-title">

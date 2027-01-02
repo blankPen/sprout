@@ -23,7 +23,7 @@ import { APP_NAME } from './lib/brand';
 import { backupFilename, buildBackupFile } from './lib/backup';
 import type { BackupFile } from './lib/backup';
 import { loadDeviceInfo } from './lib/deviceInfo';
-import { cleanHistoryRecord, parseInviteLink } from './lib/sync';
+import { cleanHistoryRecord } from './lib/sync';
 import type { HistoryEntry } from './lib/sync';
 import { getLibrary, saveLibrary } from './lib/repo';
 import { useFamilySync } from './hooks/useFamilySync';
@@ -84,14 +84,9 @@ export default function App() {
   const [recordSheet, setRecordSheet] = useState<RecordSheetRequest | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [profilesOpen, setProfilesOpen] = useState(false);
-  const [inviteLink, setInviteLink] = useState<string | null>(() => {
-    if (typeof window === 'undefined' || !window.location.hash) return null;
-    return parseInviteLink(window.location.href) ? window.location.href : null;
-  });
-  const [syncOpen, setSyncOpen] = useState<boolean>(() => inviteLink !== null);
-  const [syncStart, setSyncStart] = useState<'create' | 'join' | null>(() => (inviteLink ? 'join' : null));
+  const [syncOpen, setSyncOpen] = useState(false);
+  const [syncStart, setSyncStart] = useState<'create' | 'join' | null>(null);
   const [welcomeOpen, setWelcomeOpen] = useState<boolean>(() => {
-    if (inviteLink) return false;
     try {
       if (window.localStorage.getItem(ONBOARD_KEY) === '1') return false;
     } catch {
@@ -124,19 +119,6 @@ export default function App() {
     window.scrollTo(0, 0);
   }, [tab]);
 
-  // An invite link opens the join sheet once; the hash is removed right away so
-  // the secret family key does not linger in the address bar or history.
-  useEffect(() => {
-    if (!inviteLink) return;
-    try {
-      window.history.replaceState(null, '', window.location.pathname + window.location.search);
-    } catch {
-      /* ignore */
-    }
-    // First mount only: later inviteLink values come from the sync sheet itself.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-
   useEffect(
     () => () => {
       if (toastTimer.current) window.clearTimeout(toastTimer.current);
@@ -162,7 +144,6 @@ export default function App() {
 
   const closeSync = useCallback(() => {
     setSyncOpen(false);
-    setInviteLink(null);
     setSyncStart(null);
   }, []);
 
@@ -592,7 +573,6 @@ export default function App() {
       {syncOpen && (
         <SyncSheet
           api={family}
-          initialInvite={inviteLink}
           initialSub={syncStart}
           onClose={closeSync}
           onNotify={showToast}

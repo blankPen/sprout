@@ -340,7 +340,7 @@ export function SettingsSheet({
             数据与备份
           </h3>
           <p>
-            记录先保存在这台设备的浏览器（IndexedDB）里，离线也能记。创建一个家庭并邀请家人加入后，每次改动都会先在本机加密再增量同步给家人的设备；服务器只保存密文，看不到内容。换手机时用邀请链接加入，就能把全部档案同步过来。
+            记录先保存在这台设备的浏览器（IndexedDB）里，离线也能记。创建一个家庭并邀请家人加入后，每次改动都会先在本机加密再增量同步给家人的设备；服务器只保存密文，看不到内容。换手机时用配对码加入，就能把全部档案同步过来。
           </p>
           <button type="button" className="btn btn--outline export-btn" onClick={onExport} disabled={records.length === 0}>
             <DownloadIcon size={19} />

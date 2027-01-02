@@ -38,10 +38,12 @@ const MAX_BYTES_PER_FAMILY = 50 * 1024 * 1024;
 const HISTORY_PER_ITEM = 20;
 const HISTORY_RETENTION_MS = 90 * 24 * 3600 * 1000;
 const CLOCK_SKEW_MS = 5 * 60 * 1000;
-const INVITE_TTL_MS = 24 * 3600 * 1000;
+const INVITE_TTL_MS = 10 * 60 * 1000;
 const ID_RE = /^[A-Za-z0-9_-]{1,64}$/;
 const B64_RE = /^[A-Za-z0-9+/]+={0,2}$/;
-const B64URL_RE = /^[A-Za-z0-9_-]+$/;
+/** PBKDF2-SHA256 lookup value of a 6-digit pairing code: 32 bytes, base64url. */
+const LOOKUP_RE = /^[A-Za-z0-9_-]{43}$/;
+const SALT_RE = /^[A-Za-z0-9_-]{16,64}$/;
 const KINDS = new Set(['baby', 'record', 'family']);
 
 class ApiError extends Error {
@@ -100,11 +102,21 @@ function parseId(v: unknown, name: string): string {
   return v;
 }
 
-function parseKey(v: unknown, name: string): string {
-  if (typeof v !== 'string' || v.length < 40 || v.length > 200 || !B64_RE.test(v)) {
-    throw new ApiError(400, 'BAD_REQUEST', `${name} 无效`);
-  }
-  return v;
+interface PairingWrapWire {
+  salt: string;
+  iv: string;
+  cipher: string;
+  iterations: number;
+}
+
+function parseWrap(raw: unknown): PairingWrapWire {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw new ApiError(400, 'BAD_REQUEST', '配对码密钥数据无效');
+  const w = raw as Record<string, unknown>;
+  if (typeof w.salt !== 'string' || !SALT_RE.test(w.salt)) throw new ApiError(400, 'BAD_REQUEST', '配对码盐值无效');
+  const iv = parseCipher(w.iv, '配对码 iv');
+  const cipher = parseCipher(w.cipher, '配对码密文');
+  if (!isInt(w.iterations, 10000, 1000000)) throw new ApiError(400, 'BAD_REQUEST', '配对码迭代次数无效');
+  return { salt: w.salt, iv, cipher, iterations: w.iterations };
 }
 
 function parseCipher(v: unknown, name: string): string {
@@ -135,7 +147,7 @@ async function authenticate(req: Request, env: Env): Promise<DeviceRow> {
   )
     .bind(hash)
     .first<DeviceRow>();
-  if (!row) throw new ApiError(401, 'UNAUTHORIZED', '这台设备的家庭凭证已失效（家庭可能已解散，或设备已被移除），请让家人重新邀请你');
+  if (!row) throw new ApiError(401, 'UNAUTHORIZED', '这台设备的家庭凭证已失效（家庭可能已解散，或设备已被移除），请让家人重新生成配对码后再加入');
   if (row.status !== 'active') throw new ApiError(401, 'DEVICE_REVOKED', '这台设备已被移出家庭');
   return row;
 }
@@ -206,12 +218,8 @@ async function createFamily(req: Request, env: Env, now: number): Promise<Respon
   const familyId = parseId(body.familyId, 'familyId');
   const memberId = parseId(body.memberId, 'memberId');
   const deviceId = parseId(body.deviceId, 'deviceId');
-  const pubkey = parseKey(body.pubkey, 'pubkey');
   const nameIv = parseCipher(body.nameIv ?? '', 'nameIv');
   const nameCipher = parseCipher(body.nameCipher ?? '', 'nameCipher');
-  const env0 = (body.envelope ?? {}) as Record<string, unknown>;
-  const envIv = parseCipher(env0.iv, 'envelope.iv');
-  const wrapped = parseCipher(env0.wrappedKey, 'envelope.wrappedKey');
 
   const existing = await env.DB.prepare('SELECT id FROM families WHERE id = ?').bind(familyId).first();
   if (existing) throw new ApiError(409, 'FAMILY_EXISTS', '这个家庭已经存在');
@@ -222,9 +230,8 @@ async function createFamily(req: Request, env: Env, now: number): Promise<Respon
     env.DB.prepare('INSERT INTO families (id, seq, key_epoch, bytes_used, items_count, created_at) VALUES (?, 0, 1, 0, 0, ?)').bind(familyId, now),
     env.DB.prepare("INSERT INTO members (id, family_id, role, status, created_at) VALUES (?, ?, 'owner', 'active', ?)").bind(memberId, familyId, now),
     env.DB
-      .prepare('INSERT INTO devices (id, family_id, member_id, pubkey, token_hash, name_iv, name_cipher, status, created_at, last_seen_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
-      .bind(deviceId, familyId, memberId, pubkey, hash, nameIv, nameCipher, 'active', now, now),
-    env.DB.prepare('INSERT INTO key_envelopes (family_id, device_id, epoch, iv, wrapped_key, sender_pubkey, created_at) VALUES (?, ?, 1, ?, ?, ?, ?)').bind(familyId, deviceId, envIv, wrapped, pubkey, now),
+      .prepare("INSERT INTO devices (id, family_id, member_id, pubkey, token_hash, name_iv, name_cipher, status, created_at, last_seen_at) VALUES (?, ?, ?, '', ?, ?, ?, 'active', ?, ?)")
+      .bind(deviceId, familyId, memberId, hash, nameIv, nameCipher, now, now),
   ]);
   return json({ ok: true, token, familyId, memberId, deviceId, role: 'owner', keyEpoch: 1, seq: 0 });
 }
@@ -243,16 +250,17 @@ async function createInvite(req: Request, env: Env, me: DeviceRow, now: number):
   } else if (me.role === 'owner' && body.role === 'owner') {
     role = 'owner';
   }
-  const code = randomToken(24);
-  const hash = await sha256Hex(code);
+  if (typeof body.lookup !== 'string' || !LOOKUP_RE.test(body.lookup)) throw new ApiError(400, 'BAD_REQUEST', '配对码校验值无效');
+  const wrap = parseWrap(body.wrap);
   const id = randomToken(12);
   const expiresAt = now + INVITE_TTL_MS;
   await env.DB.prepare(
-    'INSERT INTO invites (id, token_hash, family_id, member_id, role, created_by_device, expires_at, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+    `INSERT INTO invites (id, token_hash, family_id, member_id, role, created_by_device, expires_at, created_at, wrap_salt, wrap_iv, wrap_cipher, wrap_iter)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
   )
-    .bind(id, hash, me.family_id, memberId, role, me.id, expiresAt, now)
+    .bind(id, body.lookup, me.family_id, memberId, role, me.id, expiresAt, now, wrap.salt, wrap.iv, wrap.cipher, wrap.iterations)
     .run();
-  return json({ ok: true, code, expiresAt, familyId: me.family_id });
+  return json({ ok: true, expiresAt, familyId: me.family_id });
 }
 
 interface InviteRow {
@@ -262,31 +270,38 @@ interface InviteRow {
   role: string;
   expires_at: number;
   used_at: number | null;
+  wrap_salt: string;
+  wrap_iv: string;
+  wrap_cipher: string;
+  wrap_iter: number;
 }
 
 async function redeemInvite(req: Request, env: Env, now: number): Promise<Response> {
   const ip = req.headers.get('cf-connecting-ip') ?? 'unknown';
   await limit(env, `redeem:${ip}`, 3600 * 1000, 30, now);
   const body = await readJson(req);
-  if (typeof body.code !== 'string' || !B64URL_RE.test(body.code) || body.code.length < 16 || body.code.length > 80) {
-    throw new ApiError(400, 'BAD_INVITE', '邀请码无效');
+  if (typeof body.lookup !== 'string' || !LOOKUP_RE.test(body.lookup)) {
+    throw new ApiError(400, 'BAD_INVITE', '配对码格式不正确（应为 6 位数字）');
   }
   const deviceId = parseId(body.deviceId, 'deviceId');
-  const pubkey = parseKey(body.pubkey, 'pubkey');
-  const nameIv = parseCipher(body.nameIv ?? '', 'nameIv');
-  const nameCipher = parseCipher(body.nameCipher ?? '', 'nameCipher');
-  const hash = await sha256Hex(body.code);
-  const invite = await env.DB.prepare('SELECT id, family_id, member_id, role, expires_at, used_at FROM invites WHERE token_hash = ?').bind(hash).first<InviteRow>();
-  if (!invite) throw new ApiError(404, 'BAD_INVITE', '邀请码不存在或链接不完整');
-  if (invite.used_at !== null) throw new ApiError(410, 'INVITE_USED', '这个邀请链接已经被用过了，请让家人重新生成一个');
-  if (invite.expires_at < now) throw new ApiError(410, 'INVITE_EXPIRED', '邀请链接已过期，请让家人重新生成一个');
+  const invite = await env.DB.prepare(
+    'SELECT id, family_id, member_id, role, expires_at, used_at, wrap_salt, wrap_iv, wrap_cipher, wrap_iter FROM invites WHERE token_hash = ?',
+  )
+    .bind(body.lookup)
+    .first<InviteRow>();
+  if (!invite) throw new ApiError(404, 'BAD_INVITE', '配对码不对或已经失效，请让家人重新生成一个');
+  if (invite.used_at !== null) throw new ApiError(410, 'INVITE_USED', '这个配对码已经用过了，请让家人重新生成一个');
+  if (invite.expires_at < now) throw new ApiError(410, 'INVITE_EXPIRED', '配对码已过期（10 分钟内有效），请让家人重新生成一个');
+  if (!invite.wrap_salt || !invite.wrap_iv || !invite.wrap_cipher || !invite.wrap_iter) {
+    throw new ApiError(410, 'INVITE_EXPIRED', '这个配对码已失效，请让家人重新生成一个');
+  }
 
   const family = await env.DB.prepare('SELECT id, seq, key_epoch FROM families WHERE id = ?').bind(invite.family_id).first<{ id: string; seq: number; key_epoch: number }>();
-  if (!family) throw new ApiError(404, 'BAD_INVITE', '邀请码对应的家庭不存在');
+  if (!family) throw new ApiError(404, 'BAD_INVITE', '配对码对应的家庭不存在');
 
   // Claim the invite atomically: only one redemption can win.
   const claim = await env.DB.prepare('UPDATE invites SET used_at = ? WHERE id = ? AND used_at IS NULL').bind(now, invite.id).run();
-  if ((claim.meta?.changes ?? 0) !== 1) throw new ApiError(410, 'INVITE_USED', '这个邀请链接已经被用过了，请让家人重新生成一个');
+  if ((claim.meta?.changes ?? 0) !== 1) throw new ApiError(410, 'INVITE_USED', '这个配对码已经用过了，请让家人重新生成一个');
 
   let memberId = invite.member_id;
   if (!memberId) {
@@ -296,11 +311,21 @@ async function redeemInvite(req: Request, env: Env, now: number): Promise<Respon
   const token = randomToken();
   const tokenHash = await sha256Hex(token);
   await env.DB.prepare(
-    'INSERT INTO devices (id, family_id, member_id, pubkey, token_hash, name_iv, name_cipher, status, created_at, last_seen_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+    "INSERT INTO devices (id, family_id, member_id, pubkey, token_hash, name_iv, name_cipher, status, created_at, last_seen_at) VALUES (?, ?, ?, '', ?, '', '', 'active', ?, ?)",
   )
-    .bind(deviceId, family.id, memberId, pubkey, tokenHash, nameIv, nameCipher, 'active', now, now)
+    .bind(deviceId, family.id, memberId, tokenHash, now, now)
     .run();
-  return json({ ok: true, token, familyId: family.id, memberId, deviceId, role: invite.role, keyEpoch: family.key_epoch, seq: family.seq });
+  return json({
+    ok: true,
+    token,
+    familyId: family.id,
+    memberId,
+    deviceId,
+    role: invite.role,
+    keyEpoch: family.key_epoch,
+    seq: family.seq,
+    wrap: { salt: invite.wrap_salt, iv: invite.wrap_iv, cipher: invite.wrap_cipher, iterations: invite.wrap_iter },
+  });
 }
 
 async function getFamily(env: Env, me: DeviceRow): Promise<Response> {
@@ -329,53 +354,6 @@ async function getFamily(env: Env, me: DeviceRow): Promise<Response> {
       lastSeenAt: d.last_seen_at,
       revokedAt: d.revoked_at,
     })),
-  });
-}
-
-async function putEnvelopes(req: Request, env: Env, me: DeviceRow, now: number): Promise<Response> {
-  const body = await readJson(req);
-  const list = body.envelopes;
-  if (!Array.isArray(list) || list.length === 0 || list.length > 100) throw new ApiError(400, 'BAD_REQUEST', 'envelopes 无效');
-  const family = await env.DB.prepare('SELECT key_epoch FROM families WHERE id = ?').bind(me.family_id).first<{ key_epoch: number }>();
-  if (!family) throw new ApiError(404, 'NOT_FOUND', '家庭不存在');
-  const devices = await env.DB.prepare('SELECT id, status FROM devices WHERE family_id = ?').bind(me.family_id).all<{ id: string; status: string }>();
-  const active = new Set((devices.results ?? []).filter((d) => d.status === 'active').map((d) => d.id));
-  let maxEpoch = family.key_epoch;
-  const stmts: D1Statement[] = [];
-  for (const raw of list) {
-    if (!raw || typeof raw !== 'object') throw new ApiError(400, 'BAD_REQUEST', 'envelope 无效');
-    const e = raw as Record<string, unknown>;
-    const deviceId = parseId(e.deviceId, 'deviceId');
-    if (!active.has(deviceId)) throw new ApiError(409, 'DEVICE_REVOKED', '不能给已撤销的设备写入密钥');
-    if (!isInt(e.epoch, 1, 100000)) throw new ApiError(400, 'BAD_REQUEST', 'epoch 无效');
-    const iv = parseCipher(e.iv, 'iv');
-    const wrapped = parseCipher(e.wrappedKey, 'wrappedKey');
-    if (e.epoch > family.key_epoch + 1) throw new ApiError(409, 'EPOCH_TOO_NEW', '密钥代次跳跃过大');
-    if (e.epoch > maxEpoch) maxEpoch = e.epoch;
-    stmts.push(
-      env.DB.prepare(
-        `INSERT INTO key_envelopes (family_id, device_id, epoch, iv, wrapped_key, sender_pubkey, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?)
-         ON CONFLICT(family_id, device_id, epoch) DO UPDATE SET iv = excluded.iv, wrapped_key = excluded.wrapped_key, sender_pubkey = excluded.sender_pubkey, created_at = excluded.created_at`,
-      ).bind(me.family_id, deviceId, e.epoch, iv, wrapped, me.pubkey, now),
-    );
-  }
-  if (maxEpoch > family.key_epoch) {
-    stmts.push(env.DB.prepare('UPDATE families SET key_epoch = ? WHERE id = ? AND key_epoch < ?').bind(maxEpoch, me.family_id, maxEpoch));
-  }
-  await env.DB.batch(stmts);
-  return json({ ok: true, keyEpoch: maxEpoch });
-}
-
-async function getEnvelopes(env: Env, me: DeviceRow): Promise<Response> {
-  const rows = await env.DB.prepare(
-    'SELECT epoch, iv, wrapped_key, sender_pubkey, created_at FROM key_envelopes WHERE family_id = ? AND device_id = ? ORDER BY epoch ASC',
-  )
-    .bind(me.family_id, me.id)
-    .all<{ epoch: number; iv: string; wrapped_key: string; sender_pubkey: string; created_at: number }>();
-  return json({
-    ok: true,
-    envelopes: (rows.results ?? []).map((r) => ({ epoch: r.epoch, iv: r.iv, wrappedKey: r.wrapped_key, senderPubkey: r.sender_pubkey, createdAt: r.created_at })),
   });
 }
 
@@ -423,10 +401,6 @@ async function push(req: Request, env: Env, me: DeviceRow, now: number): Promise
   const results: unknown[] = [];
 
   for (const c of changes) {
-    if (c.epoch > family.key_epoch) {
-      results.push({ id: c.id, status: 'error', code: 'EPOCH_TOO_NEW', message: '密钥代次尚未生效' });
-      continue;
-    }
     const bytes = b64Bytes(c.ciphertext);
     const cur = await env.DB.prepare(`SELECT ${ITEM_COLS} FROM items WHERE family_id = ? AND id = ?`).bind(me.family_id, c.id).first<ItemRow>();
 
@@ -607,8 +581,6 @@ async function route(req: Request, env: Env): Promise<Response> {
   if (sub === '/family' && method === 'GET') return getFamily(env, me);
   if (sub === '/family' && method === 'DELETE') return deleteFamily(env, me);
   if (sub === '/invites' && method === 'POST') return createInvite(req, env, me, now);
-  if (sub === '/keys/envelopes' && method === 'GET') return getEnvelopes(env, me);
-  if (sub === '/keys/envelopes' && method === 'POST') return putEnvelopes(req, env, me, now);
   if (sub === '/sync/push' && method === 'POST') return push(req, env, me, now);
   if (sub === '/sync/pull' && method === 'GET') return pull(req, env, me);
 

@@ -1,22 +1,24 @@
 /**
  * Client for the Sprout sync API plus the family operations that sit on top of
- * it: creating a family, joining by invite, pushing/pulling encrypted items,
- * key rotation after a device is revoked, and reading item history.
+ * it: creating a family, joining with a 6-digit pairing code, pushing/pulling
+ * encrypted items and reading item history.
  *
  * The sync engine is deliberately pull-after-push and last-write-wins by
  * client timestamp (ties broken by device id, decided on the server). Every
  * superseded or losing version is archived server-side as ciphertext only.
+ * Removing a device only revokes its token; the family key never rotates.
  */
 import {
   decryptItem,
   encryptItem,
-  generateDeviceKeypair,
   generateFamilyKey,
+  generatePairingCode,
   isValidFamilyKey,
-  unwrapFamilyKey,
-  wrapFamilyKey,
+  openPairingKeyring,
+  pairingLookup,
+  sealPairingKeyring,
 } from './crypto';
-import type { DeviceKeypair } from './crypto';
+import type { PairingWrap } from './crypto';
 import {
   FAMILY_META_ID,
   absorbRemoteMeta,
@@ -132,14 +134,6 @@ export interface FamilyResponse {
   devices: DeviceInfo[];
 }
 
-interface EnvelopeRow {
-  epoch: number;
-  iv: string;
-  wrappedKey: string;
-  senderPubkey: string;
-  createdAt: number;
-}
-
 interface PushResponse {
   results: PushResultItem[];
   seq: number;
@@ -194,37 +188,12 @@ export async function decryptDeviceName(session: FamilySession, device: Pick<Dev
 }
 
 function currentFk(session: FamilySession): string {
-  const fk = session.keys[String(session.keyEpoch)] ?? Object.values(session.keys).sort().pop();
+  const epochs = Object.keys(session.keys)
+    .filter((k) => /^\d+$/.test(k) && isValidFamilyKey(session.keys[k]))
+    .sort((a, b) => Number(a) - Number(b));
+  const fk = session.keys[String(session.keyEpoch)] ?? (epochs.length > 0 ? session.keys[epochs[epochs.length - 1]] : undefined);
   if (!fk) throw new SyncError('NO_KEY', '这台设备缺少家庭密钥，请重新加入家庭');
   return fk;
-}
-
-function parseInviteLink(raw: string): { code: string; fk: string } | null {
-  const text = raw.trim();
-  if (!text) return null;
-  try {
-    const url = new URL(text, typeof location !== 'undefined' ? location.origin : 'https://local');
-    const hash = new URLSearchParams(url.hash.replace(/^#/, ''));
-    let code = hash.get('invite') ?? '';
-    let fk = hash.get('k') ?? '';
-    if (!code || !fk) {
-      const q = url.searchParams;
-      code = q.get('invite') ?? code;
-      fk = q.get('k') ?? fk;
-    }
-    if (!code || !isValidFamilyKey(fk)) return null;
-    if (!/^[A-Za-z0-9_-]{16,80}$/.test(code)) return null;
-    return { code, fk };
-  } catch {
-    return null;
-  }
-}
-
-export { parseInviteLink };
-
-export function buildInviteLink(code: string, fk: string): string {
-  const origin = typeof location !== 'undefined' ? location.origin : 'https://sprout.529629354.workers.dev';
-  return `${origin}/#invite=${code}&k=${fk}`;
 }
 
 /* ---------- family lifecycle ---------- */
@@ -233,13 +202,11 @@ export async function createFamily(library: GrowthLibrary, familyName: string, d
   const familyId = newId();
   const memberId = newId();
   const deviceId = newId();
-  const keypair = await generateDeviceKeypair();
   const fk = generateFamilyKey();
   const name = await encryptDeviceName(fk, deviceId, deviceName);
-  const envelope = await wrapFamilyKey(fk, keypair, keypair.publicKey, familyId, 1, deviceId);
   const res = await api<{ token: string }>('/families', {
     method: 'POST',
-    body: { familyId, memberId, deviceId, pubkey: keypair.publicKey, nameIv: name.nameIv, nameCipher: name.nameCipher, envelope },
+    body: { familyId, memberId, deviceId, nameIv: name.nameIv, nameCipher: name.nameCipher },
   });
   const session: FamilySession = {
     familyId,
@@ -247,8 +214,6 @@ export async function createFamily(library: GrowthLibrary, familyName: string, d
     deviceId,
     token: res.token,
     role: 'owner',
-    publicKey: keypair.publicKey,
-    privateKeyJwk: keypair.privateKeyJwk,
     keyEpoch: 1,
     keys: { '1': fk },
     joinedAt: Date.now(),
@@ -267,72 +232,54 @@ export async function createFamily(library: GrowthLibrary, familyName: string, d
   return session;
 }
 
-export async function joinFamily(inviteLink: string, deviceName: string): Promise<{ session: FamilySession; library: GrowthLibrary }> {
-  const invite = parseInviteLink(inviteLink);
-  if (!invite) throw new SyncError('BAD_INVITE', '邀请链接不完整，请让家人重新发一次完整链接');
-  const keypair = await generateDeviceKeypair();
+export async function joinFamily(code: string, deviceName: string): Promise<{ session: FamilySession; library: GrowthLibrary }> {
+  if (!/^\d{6}$/.test(code)) throw new SyncError('BAD_INVITE', '配对码是 6 位数字，请再检查一下');
   const deviceId = newId();
-  const name = await encryptDeviceName(invite.fk, deviceId, deviceName);
-  const res = await api<{ token: string; familyId: string; memberId: string; role: 'owner' | 'parent'; keyEpoch: number; seq: number }>('/invites/redeem', {
+  const lookup = await pairingLookup(code);
+  const res = await api<{
+    token: string;
+    familyId: string;
+    memberId: string;
+    role: 'owner' | 'parent';
+    keyEpoch: number;
+    seq: number;
+    wrap: PairingWrap;
+  }>('/invites/redeem', {
     method: 'POST',
-    body: { code: invite.code, deviceId, pubkey: keypair.publicKey, nameIv: name.nameIv, nameCipher: name.nameCipher },
+    body: { lookup, deviceId },
   });
+  const keyring = await openPairingKeyring(code, res.wrap);
+  if (!keyring) throw new SyncError('BAD_INVITE', '配对码不对或已经失效，请让家人重新生成一个');
+  const epochs = Object.keys(keyring.keys)
+    .filter((k) => /^\d+$/.test(k))
+    .map(Number)
+    .sort((a, b) => a - b);
+  const keyEpoch = keyring.keys[String(keyring.keyEpoch)] ? keyring.keyEpoch : epochs[epochs.length - 1];
   const session: FamilySession = {
     familyId: res.familyId,
     memberId: res.memberId,
     deviceId,
     token: res.token,
     role: res.role,
-    publicKey: keypair.publicKey,
-    privateKeyJwk: keypair.privateKeyJwk,
-    keyEpoch: res.keyEpoch,
-    keys: { [String(res.keyEpoch)]: invite.fk },
+    keyEpoch,
+    keys: { ...keyring.keys },
     joinedAt: Date.now(),
   };
-  // Self-envelope so this device can recover its key later without the link.
-  const envelope = await wrapFamilyKey(invite.fk, keypair, keypair.publicKey, res.familyId, res.keyEpoch, deviceId);
-  await api('/keys/envelopes', { token: session.token, method: 'POST', body: { envelopes: [{ deviceId, epoch: res.keyEpoch, iv: envelope.iv, wrappedKey: envelope.wrappedKey }] } });
   await saveSession(session);
   const empty = emptyLibrary();
   const library: GrowthLibrary = { ...empty, activeProfileId: '', profiles: [], revision: 0 };
   await addSpace({ id: res.familyId, kind: 'family', familyId: res.familyId }, library);
   await saveItemMetas(res.familyId, {});
   await saveSyncState(res.familyId, { cursor: 0, lastSyncAt: null });
-  // Pull the latest key epoch envelopes in case the family rotated while the invite was pending.
+  // Store the device label encrypted with the family key. The device already
+  // works without it (it would just show as 「设备」), so a failure is not fatal.
   try {
-    await refreshKeys(session);
+    await updateDeviceName(session, deviceName);
   } catch {
-    /* first sync will retry */
+    /* the next rename can fill it in */
   }
   await saveSpaceLibrary(res.familyId, library);
   return { session, library };
-}
-
-/** Pulls envelopes from the server and unwraps any epoch missing from the keyring. */
-export async function refreshKeys(session: FamilySession): Promise<FamilySession> {
-  const res = await api<{ envelopes: EnvelopeRow[] }>('/keys/envelopes', { token: session.token });
-  const me: DeviceKeypair = { publicKey: session.publicKey, privateKeyJwk: session.privateKeyJwk };
-  let changed = false;
-  let maxEpoch = session.keyEpoch;
-  for (const env of res.envelopes) {
-    const key = String(env.epoch);
-    if (session.keys[key]) {
-      if (env.epoch > maxEpoch) maxEpoch = env.epoch;
-      continue;
-    }
-    const fk = await unwrapFamilyKey(me, env.senderPubkey, session.familyId, env.epoch, session.deviceId, { iv: env.iv, wrappedKey: env.wrappedKey });
-    if (fk) {
-      session.keys[key] = fk;
-      changed = true;
-      if (env.epoch > maxEpoch) maxEpoch = env.epoch;
-    }
-  }
-  if (maxEpoch !== session.keyEpoch) {
-    session.keyEpoch = maxEpoch;
-    changed = true;
-  }
-  if (changed) await saveSession(session);
-  return session;
 }
 
 export async function updateDeviceName(session: FamilySession, name: string): Promise<void> {
@@ -344,38 +291,21 @@ export async function fetchFamily(session: FamilySession): Promise<FamilyRespons
   return api<FamilyResponse>('/family', { token: session.token });
 }
 
-export async function createInvite(session: FamilySession, kind: 'parent' | 'device'): Promise<{ link: string; code: string; expiresAt: number }> {
-  const body = kind === 'device' ? { memberId: session.memberId } : { role: 'parent' };
-  const res = await api<{ code: string; expiresAt: number }>('/invites', { token: session.token, method: 'POST', body });
-  const fk = session.keys[String(session.keyEpoch)] ?? currentFk(session);
-  return { link: buildInviteLink(res.code, fk), code: res.code, expiresAt: res.expiresAt };
+export async function createInvite(session: FamilySession, kind: 'parent' | 'device'): Promise<{ code: string; expiresAt: number }> {
+  const code = generatePairingCode();
+  const { lookup, wrap } = await sealPairingKeyring(code, { keyEpoch: session.keyEpoch, keys: { ...session.keys } });
+  const body = {
+    ...(kind === 'device' ? { memberId: session.memberId } : { role: 'parent' }),
+    lookup,
+    wrap,
+  };
+  const res = await api<{ expiresAt: number }>('/invites', { token: session.token, method: 'POST', body });
+  return { code, expiresAt: res.expiresAt };
 }
 
-export async function revokeDevice(session: FamilySession, targetDeviceId: string): Promise<{ rotated: boolean }> {
+/** Revokes the device's token; the family key is shared and never rotated. */
+export async function revokeDevice(session: FamilySession, targetDeviceId: string): Promise<void> {
   await api(`/devices/${encodeURIComponent(targetDeviceId)}/revoke`, { token: session.token, method: 'POST', body: {} });
-  if (targetDeviceId === session.deviceId) return { rotated: false };
-  // Rotate so the removed device cannot read anything written from now on.
-  const rotated = await rotateFamilyKey(session);
-  return { rotated };
-}
-
-export async function rotateFamilyKey(session: FamilySession): Promise<boolean> {
-  const fam = await fetchFamily(session);
-  const active = fam.devices.filter((d) => d.status === 'active');
-  if (!active.some((d) => d.id === session.deviceId)) return false;
-  const newEpoch = Math.max(session.keyEpoch, fam.family.keyEpoch) + 1;
-  const newFk = generateFamilyKey();
-  const me: DeviceKeypair = { publicKey: session.publicKey, privateKeyJwk: session.privateKeyJwk };
-  const envelopes = [];
-  for (const d of active) {
-    const wrapped = await wrapFamilyKey(newFk, me, d.pubkey, session.familyId, newEpoch, d.id);
-    envelopes.push({ deviceId: d.id, epoch: newEpoch, iv: wrapped.iv, wrappedKey: wrapped.wrappedKey });
-  }
-  const res = await api<{ keyEpoch: number }>('/keys/envelopes', { token: session.token, method: 'POST', body: { envelopes } });
-  session.keys[String(newEpoch)] = newFk;
-  session.keyEpoch = Math.max(newEpoch, res.keyEpoch);
-  await saveSession(session);
-  return true;
 }
 
 export async function deleteFamilyRemote(session: FamilySession): Promise<void> {
@@ -396,14 +326,27 @@ export async function leaveFamily(familyId: string, deleteRemote: boolean): Prom
 
 /* ---------- encrypt/decrypt with keyring ---------- */
 
+/**
+ * Decrypts with the key recorded for the item's epoch, falling back to every
+ * key in the keyring. Devices that joined with a pairing code hold the whole
+ * keyring, so old items written under an earlier epoch stay readable.
+ */
 async function decryptAny(session: FamilySession, itemId: string, kind: string, epoch: number, iv: string, ciphertext: string): Promise<unknown> {
-  const key = session.keys[String(epoch)];
-  if (!key) throw new SyncError('KEY_MISSING', '需要更新密钥');
-  try {
-    return await decryptItem(key, session.familyId, itemId, kind, iv, ciphertext);
-  } catch {
-    throw new SyncError('KEY_MISSING', '无法解开这条数据');
+  const candidates: string[] = [];
+  const exact = session.keys[String(epoch)];
+  if (exact) candidates.push(exact);
+  for (const fk of Object.values(session.keys)) {
+    if (fk && !candidates.includes(fk)) candidates.push(fk);
   }
+  if (candidates.length === 0) throw new SyncError('KEY_MISSING', '这台设备缺少家庭密钥，请重新加入家庭');
+  for (const fk of candidates) {
+    try {
+      return await decryptItem(fk, session.familyId, itemId, kind, iv, ciphertext);
+    } catch {
+      /* try the next key */
+    }
+  }
+  throw new SyncError('KEY_MISSING', '无法解开这条数据');
 }
 
 /* ---------- push / pull ---------- */
@@ -477,13 +420,7 @@ export async function pullOnce(
       }
       let plaintext: unknown = null;
       if (!item.deleted) {
-        const key = session.keys[String(item.epoch)];
-        if (!key) throw new SyncError('KEY_MISSING', '需要更新密钥');
-        try {
-          plaintext = await decryptItem(key, session.familyId, item.id, item.kind, item.iv, item.ciphertext);
-        } catch {
-          throw new SyncError('KEY_MISSING', '无法解开这条数据');
-        }
+        plaintext = await decryptAny(session, item.id, item.kind, item.epoch, item.iv, item.ciphertext);
       }
       heads.push({ item, plaintext });
       metas = { ...metas, [item.id]: absorbRemoteMeta(meta, item) };
@@ -511,36 +448,16 @@ export async function syncFamily(familyId: string, library: GrowthLibrary, lates
   const state = await getSyncState(familyId);
   let cursor = state.cursor;
 
-  // Pick up any key rotation done by another device before pushing.
-  try {
-    session = await refreshKeys(session);
-  } catch (e) {
-    if (e instanceof SyncError && e.code === 'DEVICE_REVOKED') throw e;
-  }
-
   // Push first so that a stale local edit is archived on the server (never lost)
   // before we overwrite it with the winning remote head.
   const pushRes = await pushPending(session, metas);
   metas = pushRes.metas;
 
-  let pulled = 0;
-  for (let attempt = 0; attempt < 2; attempt++) {
-    try {
-      const res = await pullOnce(session, library, metas, cursor, latest);
-      library = res.library;
-      metas = res.metas;
-      cursor = res.cursor;
-      pulled = res.pulled;
-      break;
-    } catch (e) {
-      if (e instanceof SyncError && e.code === 'KEY_MISSING' && attempt === 0) {
-        session = await refreshKeys(session);
-        library = latest ? latest() : library;
-        continue;
-      }
-      throw e;
-    }
-  }
+  const pulledRes = await pullOnce(session, library, metas, cursor, latest);
+  library = pulledRes.library;
+  metas = pulledRes.metas;
+  cursor = pulledRes.cursor;
+  const pulled = pulledRes.pulled;
 
   // Merge pending edits queued while we were talking to the server.
   const fresh = await getItemMetas(familyId);

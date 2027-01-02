@@ -2,13 +2,17 @@ import { describe, expect, it } from 'vitest';
 import {
   decryptItem,
   encryptItem,
+  formatPairingCode,
   formatRecoveryCode,
-  generateDeviceKeypair,
   generateFamilyKey,
+  generatePairingCode,
   isValidFamilyKey,
+  isValidKeyring,
+  normalizePairingCode,
+  openPairingKeyring,
+  pairingLookup,
   parseRecoveryCode,
-  unwrapFamilyKey,
-  wrapFamilyKey,
+  sealPairingKeyring,
 } from './crypto';
 
 describe('family crypto', () => {
@@ -57,26 +61,58 @@ describe('family crypto', () => {
     expect(a.iv).not.toBe(b.iv);
     expect(a.ciphertext).not.toBe(b.ciphertext);
   });
+});
 
-  it('wraps the family key to another device and only that device can unwrap it', async () => {
-    const fk = generateFamilyKey();
-    const alice = await generateDeviceKeypair();
-    const bob = await generateDeviceKeypair();
-    const eve = await generateDeviceKeypair();
-    const wrapped = await wrapFamilyKey(fk, alice, bob.publicKey, 'fam-1', 2, 'dev-bob');
-    expect(wrapped.wrappedKey).not.toContain(fk);
-    // Bob unwraps with his private key + Alice's public key (the sender).
-    await expect(unwrapFamilyKey(bob, alice.publicKey, 'fam-1', 2, 'dev-bob', wrapped)).resolves.toBe(fk);
-    // Eve cannot, and neither can Bob with the wrong epoch / recipient.
-    await expect(unwrapFamilyKey(eve, alice.publicKey, 'fam-1', 2, 'dev-bob', wrapped)).resolves.toBeNull();
-    await expect(unwrapFamilyKey(bob, alice.publicKey, 'fam-1', 3, 'dev-bob', wrapped)).resolves.toBeNull();
-    await expect(unwrapFamilyKey(bob, alice.publicKey, 'fam-1', 2, 'dev-eve', wrapped)).resolves.toBeNull();
+describe('6-digit pairing codes', () => {
+  it('generates 6-digit codes, including leading zeros, and formats/normalizes them', () => {
+    const seen = new Set<string>();
+    for (let i = 0; i < 200; i++) {
+      const code = generatePairingCode();
+      expect(code).toMatch(/^\d{6}$/);
+      seen.add(code);
+    }
+    expect(seen.size).toBeGreaterThan(190);
+    expect(formatPairingCode('012345')).toBe('012 345');
+    expect(normalizePairingCode('012 345')).toBe('012345');
+    expect(normalizePairingCode(' 012-345 ')).toBe('012345');
+    expect(normalizePairingCode('012345')).toBe('012345');
+    expect(normalizePairingCode('01234')).toBeNull();
+    expect(normalizePairingCode('0123456')).toBeNull();
+    expect(normalizePairingCode('12a456')).toBeNull();
   });
 
-  it('lets a device wrap to itself (self-envelope at family creation)', async () => {
+  it('derives a stable lookup value that is not the code itself', async () => {
+    const a = await pairingLookup('123456');
+    const b = await pairingLookup('123456');
+    const c = await pairingLookup('123457');
+    expect(a).toBe(b);
+    expect(a).not.toBe(c);
+    expect(a).toMatch(/^[A-Za-z0-9_-]{43}$/);
+    expect(a).not.toContain('123456');
+  });
+
+  it('seals and opens the keyring with the right code only', async () => {
+    const fk1 = generateFamilyKey();
+    const fk2 = generateFamilyKey();
+    const keyring = { keyEpoch: 2, keys: { '1': fk1, '2': fk2 } };
+    const { lookup, wrap } = await sealPairingKeyring('042817', keyring);
+    expect(wrap.cipher).not.toContain(fk1);
+    expect(wrap.cipher).not.toContain(fk2);
+    expect(lookup).toBe(await pairingLookup('042817'));
+    expect(wrap.iterations).toBeGreaterThanOrEqual(10000);
+    await expect(openPairingKeyring('042817', wrap)).resolves.toEqual(keyring);
+    await expect(openPairingKeyring('042818', wrap)).resolves.toBeNull();
+    await expect(openPairingKeyring('042817', { ...wrap, iterations: 1000 })).resolves.toBeNull();
+    await expect(openPairingKeyring('042817', { ...wrap, cipher: `${wrap.cipher.slice(0, -4)}AAAA` })).resolves.toBeNull();
+  });
+
+  it('validates keyring payloads', () => {
     const fk = generateFamilyKey();
-    const alice = await generateDeviceKeypair();
-    const wrapped = await wrapFamilyKey(fk, alice, alice.publicKey, 'fam-1', 1, 'dev-alice');
-    await expect(unwrapFamilyKey(alice, alice.publicKey, 'fam-1', 1, 'dev-alice', wrapped)).resolves.toBe(fk);
+    expect(isValidKeyring({ keyEpoch: 1, keys: { '1': fk } })).toBe(true);
+    expect(isValidKeyring({ keyEpoch: 0, keys: { '1': fk } })).toBe(false);
+    expect(isValidKeyring({ keyEpoch: 1, keys: {} })).toBe(false);
+    expect(isValidKeyring({ keyEpoch: 1, keys: { '1': 'short' } })).toBe(false);
+    expect(isValidKeyring({ keyEpoch: 1, keys: { x: fk } })).toBe(false);
+    expect(isValidKeyring(null)).toBe(false);
   });
 });

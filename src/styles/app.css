@@ -3634,6 +3634,39 @@ button:disabled {
   user-select: all;
 }
 
+.sync-code--pair {
+  margin: 4px 0 2px;
+  padding: 12px 10px;
+  text-align: center;
+}
+
+.sync-code--pair code {
+  font-family: var(--font-ui);
+  font-size: 32px;
+  font-weight: 700;
+  line-height: 1.2;
+  letter-spacing: 0.16em;
+  padding-left: 0.16em;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  user-select: all;
+}
+
+.sync-code-input {
+  font-family: var(--font-ui);
+  font-size: 22px;
+  font-weight: 600;
+  letter-spacing: 0.18em;
+  font-variant-numeric: tabular-nums;
+}
+
+.sync-code-input::placeholder {
+  font-size: 15px;
+  font-weight: 400;
+  letter-spacing: 0.02em;
+  color: var(--faint);
+}
+
 .sync-warn {
   color: var(--coral-deep);
 }
