@@ -201,13 +201,15 @@ export function useFamilySync(library: GrowthLibrary, onReplaceLibrary: (lib: Gr
           setPhase('error');
         } else {
           setError(null);
-          setPhase('idle');
         }
         const fresh = freshSession ?? s;
         const info = await fetchFamily(fresh);
         setFamily(info);
         await refreshDeviceNames(fresh, info);
         if (pendingList(nextMetas).some((p) => !p.pending.error)) needAnother = true;
+        // Stay in "syncing" until the pass and any chained follow-up round are
+        // really done, so the status never flashes "已同步" in between.
+        if (res.report.errors.length === 0 && !needAnother && !syncAgainRef.current) setPhase('idle');
       }
     } catch (e) {
       if (activeRef.current === spaceId) {
