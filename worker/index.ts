@@ -243,11 +243,13 @@ async function createInvite(req: Request, env: Env, me: DeviceRow, now: number):
   let role = 'parent';
   if (body.memberId !== undefined && body.memberId !== null && body.memberId !== '') {
     memberId = parseId(body.memberId, 'memberId');
-    if (memberId !== me.member_id && me.role !== 'owner') throw new ApiError(403, 'FORBIDDEN', '只有家庭创建者可以邀请成员的新设备');
+    // Every family member has the same management rights: any member may invite
+    // a new device for any member, invite new parents, remove devices or
+    // dissolve the family.
     const member = await env.DB.prepare('SELECT id, role FROM members WHERE id = ? AND family_id = ?').bind(memberId, me.family_id).first<{ id: string; role: string }>();
     if (!member) throw new ApiError(404, 'NOT_FOUND', '没有找到这个成员');
     role = member.role;
-  } else if (me.role === 'owner' && body.role === 'owner') {
+  } else if (body.role === 'owner') {
     role = 'owner';
   }
   if (typeof body.lookup !== 'string' || !LOOKUP_RE.test(body.lookup)) throw new ApiError(400, 'BAD_REQUEST', '配对码校验值无效');
@@ -304,9 +306,14 @@ async function redeemInvite(req: Request, env: Env, now: number): Promise<Respon
   if ((claim.meta?.changes ?? 0) !== 1) throw new ApiError(410, 'INVITE_USED', '这个配对码已经用过了，请让家人重新生成一个');
 
   let memberId = invite.member_id;
+  let memberRole = invite.role;
   if (!memberId) {
     memberId = randomToken(12);
     await env.DB.prepare('INSERT INTO members (id, family_id, role, status, created_at) VALUES (?, ?, ?, ?, ?)').bind(memberId, family.id, invite.role, 'active', now).run();
+  } else {
+    // Report the member's current role rather than the one recorded when the invite was made.
+    const member = await env.DB.prepare('SELECT role FROM members WHERE id = ? AND family_id = ?').bind(memberId, family.id).first<{ role: string }>();
+    if (member) memberRole = member.role;
   }
   const token = randomToken();
   const tokenHash = await sha256Hex(token);
@@ -321,7 +328,7 @@ async function redeemInvite(req: Request, env: Env, now: number): Promise<Respon
     familyId: family.id,
     memberId,
     deviceId,
-    role: invite.role,
+    role: memberRole,
     keyEpoch: family.key_epoch,
     seq: family.seq,
     wrap: { salt: invite.wrap_salt, iv: invite.wrap_iv, cipher: invite.wrap_cipher, iterations: invite.wrap_iter },
@@ -525,11 +532,11 @@ async function itemHistory(env: Env, me: DeviceRow, id: string): Promise<Respons
 async function revokeDevice(env: Env, me: DeviceRow, targetId: string, now: number): Promise<Response> {
   const target = await env.DB.prepare('SELECT id, family_id, member_id, status FROM devices WHERE id = ? AND family_id = ?').bind(targetId, me.family_id).first<{ id: string; family_id: string; member_id: string; status: string }>();
   if (!target) throw new ApiError(404, 'NOT_FOUND', '没有找到这台设备');
-  if (me.role !== 'owner' && target.member_id !== me.member_id) throw new ApiError(403, 'FORBIDDEN', '只有家庭创建者可以移除其他成员的设备');
+  // Flat permissions: any active member may remove any device in the family.
   if (target.status === 'active') {
     if (target.id === me.id) {
       const others = await env.DB.prepare("SELECT COUNT(*) AS n FROM devices WHERE family_id = ? AND status = 'active' AND id != ?").bind(me.family_id, me.id).first<{ n: number }>();
-      if (me.role === 'owner' && (others?.n ?? 0) === 0) throw new ApiError(409, 'LAST_DEVICE', '这是家庭里唯一在用的设备，不能移除自己');
+      if ((others?.n ?? 0) === 0) throw new ApiError(409, 'LAST_DEVICE', '这是家庭里唯一在用的设备，不能移除自己');
     }
     await env.DB.prepare("UPDATE devices SET status = 'revoked', revoked_at = ? WHERE id = ?").bind(now, targetId).run();
   }
@@ -545,7 +552,6 @@ async function renameDevice(req: Request, env: Env, me: DeviceRow): Promise<Resp
 }
 
 async function deleteFamily(env: Env, me: DeviceRow): Promise<Response> {
-  if (me.role !== 'owner') throw new ApiError(403, 'FORBIDDEN', '只有家庭创建者可以解散家庭');
   const fid = me.family_id;
   await env.DB.batch([
     env.DB.prepare('DELETE FROM item_history WHERE family_id = ?').bind(fid),

@@ -235,6 +235,49 @@ def run():
         sb = list(idb_sessions(B).values())
         assert len(sb) == 1 and sb[0]['keyEpoch'] == 1 and list(sb[0]['keys'].keys()) == ['1'], sb
         B.screenshot(path='/tmp/e2e-b-home.png')
+
+        # ---------- 2b. flat permissions: a parent member manages the family too ----------
+        open_sync(B)
+        wait(lambda: B.locator('dialog[open] .sync-device').count() == 2, timeout=10, label='B device list')
+        B.wait_for_timeout(300)
+        assert B.locator('dialog[open] .sync-device:has-text("妈妈的 iPhone") .sync-device__remove').count() == 1, B.inner_text('dialog[open] .sync-devices')
+        assert B.locator('dialog[open] .sync-device:has-text("爸爸的手机") .sync-device__remove').count() == 0, 'own device has no remove button'
+        assert B.locator('dialog[open] .sync-danger__link--delete:has-text("解散家庭")').count() == 1
+        assert B.locator('dialog[open] .sync-device:has-text("创建者")').count() == 0
+        shots.shot(B, 'sync-member-panel-390.png')
+        B.evaluate("""() => { const el = document.querySelector('dialog[open] .sheet__scroll'); el.scrollTop = el.scrollHeight; }""")
+        B.wait_for_timeout(300)
+        shots.shot(B, 'sync-member-panel-bottom-390.png')
+        B.evaluate("""() => { const el = document.querySelector('dialog[open] .sheet__scroll'); el.scrollTop = 0; }""")
+        B.wait_for_timeout(200)
+        B.click('dialog[open] button:has-text("邀请另一位家长")')
+        B.wait_for_selector('#sync-invite-code', timeout=8000)
+        dcode = ''.join(ch for ch in B.inner_text('#sync-invite-code') if ch.isdigit())
+        assert len(dcode) == 6, dcode
+        B.locator('dialog[open] button:has-text("收起")').click()
+        close_sheet(B)
+        # new parent D joins with B's invite; B (a parent) revokes D's device through the API
+        ctxD, D = new_page(b, 390, 844); PAGES['D'] = D
+        join_fields(D, dcode, '测试设备 D')
+        submit_join(D)
+        wait(lambda: lib(D) and len(lib(D)['profiles']) == 1, timeout=15, label='D pulled library')
+        leave_welcome(D)
+        D.wait_for_timeout(800)
+        sd = list(idb_sessions(D).values())[0]
+        tokB = list(idb_sessions(B).values())[0]['token']
+        pres = B.evaluate("""async ([tok, devId]) => {
+          const r = await fetch('/api/v1/devices/' + encodeURIComponent(devId) + '/revoke', { method: 'POST', headers: { authorization: 'Bearer ' + tok, 'content-type': 'application/json' }, body: '{}' });
+          return { status: r.status, body: await r.json().catch(() => null) };
+        }""", [tokB, sd['deviceId']])
+        log('parent B revokes parent D device:', pres)
+        assert pres['status'] == 200 and pres['body']['ok'], pres
+        dres = D.evaluate("""async (tok) => {
+          const r = await fetch('/api/v1/sync/pull?since=0', { headers: { authorization: 'Bearer ' + tok } });
+          return { status: r.status, body: await r.json().catch(() => null) };
+        }""", sd['token'])
+        assert dres['status'] == 401 and dres['body']['error']['code'] == 'DEVICE_REVOKED', dres
+        ctxD.close(); PAGES.pop('D')
+
         # wrong code and reused code must both fail
         ctxX, X = new_page(b, 390, 844); PAGES['X'] = X
         wrong = code[:-1] + str((int(code[-1]) + 1) % 10)

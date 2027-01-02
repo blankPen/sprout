@@ -496,11 +496,8 @@ export function SyncSheet({ api, initialSub, onClose, onNotify }: Props) {
   const session = api.session;
   // Removed devices are gone for good: only active devices stay in the list.
   const devices = (api.family?.devices ?? []).filter((d) => d.status === 'active');
-  const members = api.family?.members ?? [];
-  const ownerMemberIds = new Set(members.filter((m) => m.role === 'owner').map((m) => m.id));
   const fk = session ? (session.keys[String(session.keyEpoch)] ?? Object.values(session.keys).sort().pop()) : undefined;
   const pendingError = api.phase === 'error' && api.error ? api.error : null;
-  const isOwner = session?.role === 'owner';
   const activeDevices = devices;
 
   return (
@@ -605,7 +602,8 @@ export function SyncSheet({ api, initialSub, onClose, onNotify }: Props) {
                 const self = d.id === session?.deviceId;
                 const mine = d.memberId === session?.memberId;
                 const name = api.deviceNames[d.id] ?? '设备';
-                const canRevoke = !self && (isOwner || mine) && api.phase !== 'revoked';
+                // Every member has the same rights: any other device can be removed.
+                const canRevoke = !self && api.phase !== 'revoked';
                 const confirming = confirm === 'revoke' && confirmDeviceId === d.id;
                 return (
                   <li key={d.id} className="sync-device">
@@ -618,7 +616,6 @@ export function SyncSheet({ api, initialSub, onClose, onNotify }: Props) {
                           {name}
                           {self && <em className="sync-tag sync-tag--self">本机</em>}
                           {!self && mine && <em className="sync-tag">我的设备</em>}
-                          {ownerMemberIds.has(d.memberId) && <em className="sync-tag">创建者</em>}
                         </span>
                         <span className="sync-device__meta">
                           {d.lastSeenAt ? `最近活跃 ${formatDateTimeCN(new Date(d.lastSeenAt).toISOString())}` : '还没同步过'}
@@ -656,7 +653,7 @@ export function SyncSheet({ api, initialSub, onClose, onNotify }: Props) {
               })}
             </ul>
           )}
-          <p className="sync-section__desc">每台设备单独授权。移除设备后，它无法再同步，也看不到之后的新数据；需要时随时可以生成新的配对码让它重新加入。</p>
+          <p className="sync-section__desc">家庭成员权限相同：每台设备单独授权，任何成员都可以邀请家人、移除家庭里的任意设备。移除后它无法再同步，也看不到之后的新数据；需要时随时可以生成新的配对码让它重新加入。</p>
         </section>
 
         <section className="sync-section" aria-labelledby="sync-recovery-title">
@@ -737,13 +734,11 @@ export function SyncSheet({ api, initialSub, onClose, onNotify }: Props) {
             </div>
           ) : (
             <div className="sync-danger__links">
-              {isOwner && (
-                <button type="button" className="sync-danger__link sync-danger__link--delete" onClick={() => setConfirm('delete')}>
-                  解散家庭并删除云端数据…
-                </button>
-              )}
+              <button type="button" className="sync-danger__link sync-danger__link--delete" onClick={() => setConfirm('delete')}>
+                解散家庭并删除云端数据…
+              </button>
               <button type="button" className="sync-danger__link" onClick={() => setConfirm('leave')}>
-                {isOwner ? '只让这台设备离开家庭…' : '离开这个家庭…'}
+                离开这个家庭…
               </button>
             </div>
           )}
